@@ -211,6 +211,30 @@ void main() {
       expect(res.isSuccess, isFalse);
       expect(res.errorMessage, isNotNull);
     });
+
+    test('2-Hinged and 3-Hinged Parabolic Arches (exact Ds, M_crown=0, thrust H)', () {
+      final arch2 = StructuralPresets.twoHingedArch();
+      expect(arch2.staticIndeterminacy, 1);
+      final r2 = DsmSolver.solve(arch2);
+      expect(r2.isSuccess, isTrue);
+      expect(r2.equilibrium!.isBalanced, isTrue);
+
+      final arch3 = StructuralPresets.threeHingedArch();
+      expect(arch3.staticIndeterminacy, 0);
+      final r3 = DsmSolver.solve(arch3);
+      expect(r3.isSuccess, isTrue);
+      expect(r3.equilibrium!.isBalanced, isTrue);
+
+      // Crown hinge is at end of member 6 (node 7 at x=6, y=4)
+      expect(r3.memberResults[6]!.endMoment, closeTo(0.0, 1e-2));
+      // Analytical horizontal thrust H for P=60 kN at crown (x=6) + P=30 kN at x=3, L=12, f=4:
+      // R_left = (60*6 + 30*9)/12 = 52.5 kN, R_right = 37.5 kN
+      // M_beam_at_crown (from right) = 37.5 * 6 = 225 kN·m -> H = 225 / 4 = 56.25 kN
+      expect(r3.reactions[1]!.ry, closeTo(52500.0, 1.0));
+      expect(r3.reactions[13]!.ry, closeTo(37500.0, 1.0));
+      expect(r3.reactions[1]!.rx, closeTo(56250.0, 1.0));
+      expect(r3.reactions[13]!.rx, closeTo(-56250.0, 1.0));
+    });
   });
 
   group('UnitConverter round-trip accuracy', () {

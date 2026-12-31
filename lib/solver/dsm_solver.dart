@@ -146,13 +146,13 @@ class DsmSolver {
         final k4 = 4.0 * e * iz / l;
         final k2 = 2.0 * e * iz / l;
 
-        localK = [
-          [eaL, 0, 0, -eaL, 0, 0],
-          [0, k12, k6, 0, -k12, k6],
-          [0, k6, k4, 0, -k6, k2],
-          [-eaL, 0, 0, eaL, 0, 0],
-          [0, -k12, -k6, 0, k12, -k6],
-          [0, k6, k2, 0, -k6, k4],
+        var elemK = [
+          [eaL, 0.0, 0.0, -eaL, 0.0, 0.0],
+          [0.0, k12, k6, 0.0, -k12, k6],
+          [0.0, k6, k4, 0.0, -k6, k2],
+          [-eaL, 0.0, 0.0, eaL, 0.0, 0.0],
+          [0.0, -k12, -k6, 0.0, k12, -k6],
+          [0.0, k6, k2, 0.0, -k6, k4],
         ];
 
         transformT = [
@@ -164,7 +164,18 @@ class DsmSolver {
           [0, 0, 0, 0, 0, 1],
         ];
 
-        feLocal = _frameFixedEndLocal(m, l);
+        var elemFe = _frameFixedEndLocal(m, l);
+
+        // Exact static condensation for internal moment hinges (e.g. 3-hinged arch crown).
+        if (m.releaseStartMoment) {
+          _condenseLocalDof(elemK, elemFe, 2);
+        }
+        if (m.releaseEndMoment) {
+          _condenseLocalDof(elemK, elemFe, 5);
+        }
+
+        localK = elemK;
+        feLocal = elemFe;
       } else {
         dofIdx = [
           idx1 * 2,
@@ -639,6 +650,36 @@ class DsmSolver {
       maxTransverseDeflection: maxDefl,
       trace: trace,
     );
+  }
+
+  /// Eliminates a released local rotational DOF `r` (index 2 or 5) via exact
+  /// static condensation so the member carries zero bending moment at that end.
+  static void _condenseLocalDof(
+    List<List<double>> k,
+    List<double> fe,
+    int r,
+  ) {
+    final krr = k[r][r];
+    if (krr.abs() < 1e-18) return;
+
+    final colR = List<double>.generate(k.length, (i) => k[i][r]);
+    final rowR = [...k[r]];
+    final feR = fe[r];
+
+    for (var i = 0; i < k.length; i++) {
+      if (i == r) continue;
+      final factor = colR[i] / krr;
+      fe[i] -= factor * feR;
+      for (var j = 0; j < k.length; j++) {
+        if (j == r) continue;
+        k[i][j] -= factor * rowR[j];
+      }
+    }
+    fe[r] = 0.0;
+    for (var i = 0; i < k.length; i++) {
+      k[i][r] = 0.0;
+      k[r][i] = 0.0;
+    }
   }
 }
 

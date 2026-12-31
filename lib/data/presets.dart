@@ -8,6 +8,8 @@ class StructuralPresets {
 
   static List<StructuralModel> all() => [
         portalFrame(),
+        twoHingedArch(),
+        threeHingedArch(),
         prattTruss(),
         twoStoryFrame(),
         warrenBridgeTruss(),
@@ -222,6 +224,78 @@ class StructuralPresets {
           label: 'B2',
         ),
       ],
+    );
+  }
+
+  /// Two-hinged parabolic arch (pinned springings, Ds = +1 indeterminate).
+  static StructuralModel twoHingedArch() => _parabolicArch(
+        name: '2-Hinged Arch',
+        description: 'Parabolic steel arch · 12 m span, 4 m rise, Ds = +1',
+        crownHinge: false,
+      );
+
+  /// Three-hinged parabolic arch (pinned springings + internal crown hinge, Ds = 0 determinate).
+  static StructuralModel threeHingedArch() => _parabolicArch(
+        name: '3-Hinged Arch',
+        description: 'Parabolic steel arch · crown pin hinge, Ds = 0 determinate',
+        crownHinge: true,
+      );
+
+  static StructuralModel _parabolicArch({
+    required String name,
+    required String description,
+    required bool crownHinge,
+    double span = 12.0,
+    double rise = 4.0,
+    int segments = 12,
+  }) {
+    const mat = MaterialPreset.steelBeam;
+    final crownIdx = segments ~/ 2; // node id = crownIdx + 1 (7 for 12 segs)
+    final quarterIdx = segments ~/ 4; // node id = quarterIdx + 1 (4 for 12 segs)
+
+    final nodes = <StructuralNode>[];
+    for (var i = 0; i <= segments; i++) {
+      final x = span * i / segments;
+      final y = 4.0 * rise * x * (span - x) / (span * span);
+      final isSpringing = i == 0 || i == segments;
+      final fy = i == crownIdx
+          ? -60000.0
+          : (i == quarterIdx ? -30000.0 : 0.0);
+      nodes.add(
+        StructuralNode(
+          id: i + 1,
+          x: x,
+          y: y,
+          support: isSpringing ? SupportType.pinned : SupportType.none,
+          fy: fy,
+        ),
+      );
+    }
+
+    final members = <StructuralMember>[];
+    for (var i = 0; i < segments; i++) {
+      // Release moment at the end of the left-of-crown member for a 3-hinged arch.
+      final releaseEnd = crownHinge && (i + 1 == crownIdx);
+      members.add(
+        StructuralMember(
+          id: i + 1,
+          startNodeId: i + 1,
+          endNodeId: i + 2,
+          modulusE: mat.modulusE,
+          areaA: mat.areaA,
+          inertiaI: mat.inertiaI,
+          releaseEndMoment: releaseEnd,
+          label: 'A${i + 1}',
+        ),
+      );
+    }
+
+    return StructuralModel(
+      name: name,
+      description: description,
+      mode: AnalysisMode.frame,
+      nodes: nodes,
+      members: members,
     );
   }
 

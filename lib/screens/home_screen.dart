@@ -10,6 +10,9 @@ import '../models/analysis_result.dart';
 import '../models/structural_model.dart';
 import '../models/unit_system.dart';
 import '../solver/dsm_solver.dart';
+import '../solver/graph_analyzer.dart';
+import '../solver/math_evaluator.dart';
+import '../solver/matrix_math.dart';
 import '../theme/ios_theme.dart';
 import '../widgets/inspector_sheet.dart';
 import '../widgets/member_detail_sheet.dart';
@@ -51,6 +54,21 @@ class _HomeScreenState extends State<HomeScreen> {
   int _fitSignal = 0;
   int _zoomInSignal = 0;
   int _zoomOutSignal = 0;
+
+  // Persistent state across Engineering Tools modal opens
+  UserMathEnv _mathEnv = UserMathEnv.defaults();
+  List<GraphEntry> _graphs = GraphEntry.defaults();
+  AngleUnit _angleUnit = AngleUnit.deg;
+  MatrixData _matrixA = const MatrixData([
+    [2, 1, 0],
+    [1, 3, -1],
+    [0, -1, 2],
+  ]);
+  MatrixData _matrixB = const MatrixData([
+    [1, 0, 2],
+    [0, 1, 1],
+    [3, -1, 0],
+  ]);
 
   final List<StructuralModel> _undoStack = [];
   final List<StructuralModel> _redoStack = [];
@@ -353,14 +371,28 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openTools({bool initialLandArea = false}) {
+  void _openTools({ToolsTab initialTab = ToolsTab.calc}) {
     showCupertinoModalPopup<void>(
       context: context,
       builder: (_) => SizedBox(
-        height: MediaQuery.of(context).size.height * 0.90,
+        height: MediaQuery.of(context).size.height * 0.92,
         child: ClipRRect(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          child: ToolsSheet(initialLandArea: initialLandArea),
+          child: ToolsSheet(
+            initialTab: initialTab,
+            env: _mathEnv,
+            graphs: _graphs,
+            angleUnit: _angleUnit,
+            matrixA: _matrixA,
+            matrixB: _matrixB,
+            onEnvChanged: (next) => setState(() => _mathEnv = next),
+            onGraphsChanged: (next) => setState(() => _graphs = next),
+            onAngleUnitChanged: (next) => setState(() => _angleUnit = next),
+            onMatricesChanged: (a, b) => setState(() {
+              _matrixA = a;
+              _matrixB = b;
+            }),
+          ),
         ),
       ),
     );

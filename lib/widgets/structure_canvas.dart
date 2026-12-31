@@ -606,6 +606,31 @@ class _StructurePainter extends CustomPainter {
           ..strokeCap = StrokeCap.round,
       );
 
+      // Internal moment-release pin hinge indicators (frame mode / 3-hinged arches)
+      if (!isTruss && (m.releaseStartMoment || m.releaseEndMoment)) {
+        final dir = p2 - p1;
+        final len = dir.distance;
+        if (len > 18) {
+          final u = dir / len;
+          final inset = (len * 0.14).clamp(6.0, 12.0);
+          final fillPaint = Paint()..color = AppColors.cardBg;
+          final ringPaint = Paint()
+            ..color = isSelected ? AppColors.accent : AppColors.moment
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0;
+          if (m.releaseStartMoment) {
+            final hp = p1 + u * inset;
+            canvas.drawCircle(hp, 4.4, fillPaint);
+            canvas.drawCircle(hp, 4.4, ringPaint);
+          }
+          if (m.releaseEndMoment) {
+            final hp = p2 - u * inset;
+            canvas.drawCircle(hp, 4.4, fillPaint);
+            canvas.drawCircle(hp, 4.4, ringPaint);
+          }
+        }
+      }
+
       // Member label
       if (showLabels && diagramMode == DiagramMode.none) {
         final mid = (p1 + p2) * 0.5;

@@ -193,6 +193,8 @@ class StructuralMember {
     this.inertiaI = 8356e-8, // m⁴
     this.udl = const MemberDistributedLoad(),
     this.pointLoad,
+    this.releaseStartMoment = false,
+    this.releaseEndMoment = false,
     this.label,
   });
 
@@ -204,6 +206,8 @@ class StructuralMember {
   final double inertiaI; // m⁴
   final MemberDistributedLoad udl; // local axes
   final MemberPointLoad? pointLoad; // local axes
+  final bool releaseStartMoment; // internal pin hinge at start node
+  final bool releaseEndMoment; // internal pin hinge at end node
   final String? label;
 
   String get displayLabel => label ?? 'M$id';
@@ -221,6 +225,8 @@ class StructuralMember {
     MemberDistributedLoad? udl,
     MemberPointLoad? pointLoad,
     bool clearPointLoad = false,
+    bool? releaseStartMoment,
+    bool? releaseEndMoment,
     String? label,
   }) {
     return StructuralMember(
@@ -232,6 +238,8 @@ class StructuralMember {
       inertiaI: inertiaI ?? this.inertiaI,
       udl: udl ?? this.udl,
       pointLoad: clearPointLoad ? null : (pointLoad ?? this.pointLoad),
+      releaseStartMoment: releaseStartMoment ?? this.releaseStartMoment,
+      releaseEndMoment: releaseEndMoment ?? this.releaseEndMoment,
       label: label ?? this.label,
     );
   }
@@ -298,9 +306,20 @@ class StructuralModel {
             (m.startNodeId == b && m.endNodeId == a),
       );
 
+  /// Number of independent internal moment releases (e.g. crown hinge on a 3-hinged arch).
+  int get releaseCount {
+    if (mode != AnalysisMode.frame) return 0;
+    var c = 0;
+    for (final m in members) {
+      if (m.releaseStartMoment) c++;
+      if (m.releaseEndMoment) c++;
+    }
+    return c;
+  }
+
   /// Static indeterminacy count:
   /// - Truss: Ds = m + r - 2j
-  /// - Frame: Ds = 3m + r - 3j
+  /// - Frame: Ds = 3m + r - 3j - c  (c = moment releases)
   int get reactionCount {
     var r = 0;
     for (final n in nodes) {
@@ -315,7 +334,9 @@ class StructuralModel {
     final j = nodes.length;
     final m = members.length;
     final r = reactionCount;
-    return mode == AnalysisMode.frame ? (3 * m + r - 3 * j) : (m + r - 2 * j);
+    return mode == AnalysisMode.frame
+        ? (3 * m + r - 3 * j - releaseCount)
+        : (m + r - 2 * j);
   }
 
   StructuralModel copyWith({

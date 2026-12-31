@@ -520,8 +520,65 @@ class _MemberInspectorPanelState extends State<MemberInspectorPanel> {
                 ),
               ],
             ),
+            const SizedBox(height: 8),
+            _SectionLabel('INTERNAL HINGE (MOMENT RELEASE)'),
+            Row(
+              children: [
+                Expanded(
+                  child: CupertinoButton(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    minimumSize: Size.zero,
+                    color: m.releaseStartMoment
+                        ? AppColors.moment.withValues(alpha: 0.16)
+                        : AppColors.subtleFill,
+                    borderRadius: BorderRadius.circular(8),
+                    onPressed: () => widget.onUpdate(
+                      m.copyWith(releaseStartMoment: !m.releaseStartMoment),
+                    ),
+                    child: Text(
+                      m.releaseStartMoment
+                          ? 'Hinge @ N${m.startNodeId} ✓'
+                          : 'Pin @ N${m.startNodeId}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: m.releaseStartMoment
+                            ? AppColors.moment
+                            : AppColors.inkSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: CupertinoButton(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    minimumSize: Size.zero,
+                    color: m.releaseEndMoment
+                        ? AppColors.moment.withValues(alpha: 0.16)
+                        : AppColors.subtleFill,
+                    borderRadius: BorderRadius.circular(8),
+                    onPressed: () => widget.onUpdate(
+                      m.copyWith(releaseEndMoment: !m.releaseEndMoment),
+                    ),
+                    child: Text(
+                      m.releaseEndMoment
+                          ? 'Hinge @ N${m.endNodeId} ✓'
+                          : 'Pin @ N${m.endNodeId}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: m.releaseEndMoment
+                            ? AppColors.moment
+                            : AppColors.inkSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ],
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
