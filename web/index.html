@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="description" content="gravity — 2D Truss & Frame Structural Analysis with Direct Stiffness Method, live SI/US units, and full step-by-step solutions.">
+  <meta name="theme-color" content="#FFFFFF">
+
+  <!-- iOS Safari Home Screen / Standalone PWA tags -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="gravity">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>gravity — 2D Truss &amp; Frame Analysis</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      height: 100dvh;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #F6F8FB;
+      overscroll-behavior: none;
+      touch-action: none;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    @media (prefers-color-scheme: dark) {
+      html, body {
+        background-color: #0B1120;
+      }
+    }
+    flt-glass-pane, flt-scene-host, flutter-view {
+      touch-action: none !important;
+      overscroll-behavior: none !important;
+    }
+    input, textarea, [contenteditable="true"] {
+      -webkit-user-select: text;
+      user-select: text;
+      touch-action: auto;
+    }
+  </style>
+  <script>
+    // Lock iOS Safari page-level pinch-zoom and double-tap zoom so ONLY the
+    // gravity drafting paperspace handles zoom/pan gestures inside Flutter.
+    (function () {
+      var opts = { passive: false };
+      ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (evt) {
+        document.addEventListener(evt, function (e) {
+          e.preventDefault();
+        }, opts);
+      });
+
+      // Prevent Safari/desktop trackpad Ctrl+wheel browser zoom.
+      document.addEventListener('wheel', function (e) {
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+        }
+      }, opts);
+
+      // Prevent iOS Safari double-tap-to-zoom on rapid taps outside inputs.
+      var lastTouchEnd = 0;
+      document.addEventListener('touchend', function (e) {
+        var tag = e.target && e.target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        var now = Date.now();
+        if (now - lastTouchEnd <= 300 && e.touches.length === 0) {
+          e.preventDefault();
+        }
+        lastTouchEnd = now;
+      }, opts);
+    })();
+  </script>
+</head>
+<body>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
