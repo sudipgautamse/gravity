@@ -1,13 +1,15 @@
-/// Full-fledged Casio fx-991EX-inspired scientific calculator sheet featuring:
-/// - DEG / RAD / GRAD live angle toggle
-/// - SHIFT (2nd) & HYP modes covering trig, inverse, cot/sec/csc, hyperbolic
-/// - S⇔D Fraction toggle (Decimal ↔ Improper a/b ↔ Mixed w a/b)
-/// - ENG engineering notation (×10³ⁿ), DMS (° ' "), FACT prime factorization
-/// - log, ln, log₂, logb(base,x), 10ˣ, eˣ, x², x³, xʸ, √, ∛, nroot, 1/x, |x|
-/// - n!, nPr, nCr, GCD, LCM, mod, ceil, floor, Pol, Rec, Ran#, RanInt
-/// - Interactive Calculus & Solver panel (∫dx, d/dx, d²/dx², SOLVE, Σ, Π)
-/// - Memory (MC/MR/M+/M−), PreAns, Ans, Copy/Paste, History tape
-/// - Live User Constants & Functions chip bar
+/// Authentic Casio fx-991EX ClassWiz-inspired Scientific Calculator featuring:
+/// - Signature matte dark graphite hardware chassis & classic pale-olive LCD
+/// - Color-coded SHIFT (lime), ALPHA (cyan), dark function pills, slate digits,
+///   and bright white operator / = keys with dual SHIFT (top-left) & ALPHA
+///   (top-right) printed legends above every key
+/// - Authentic Casio interaction method:
+///   - Cursor-aware editing with Replay D-pad (◄/► move cursor, ▲/▼ recall history)
+///   - One-shot SHIFT & ALPHA auto-reset after pressing a function/variable key
+///   - STO / RCL memory registers (A, B, C, D, E, F, x, y, M)
+///   - S⇔D (Decimal ↔ Improper a/b ↔ Mixed w a/b), ENG, DMS (° ' "), FACT
+///   - Interactive CALC / SOLVE, ∫dx, d/dx, Σ, Π drawer
+///   - Live DEG / RAD / GRAD cycle + User Constants & Functions bar
 library;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -27,6 +29,36 @@ class _CalcHistoryEntry {
   final String expression;
   final String result;
   final String angleLabel;
+}
+
+/// Hardware colors modeled closely after the Casio fx-991EX ClassWiz keypad.
+class _CasioColors {
+  const _CasioColors._();
+
+  static const chassis = Color(0xFF212429);
+  static const chassisEdge = Color(0xFF343942);
+  static const bezel = Color(0xFF16181C);
+  static const lcdBg = Color(0xFFC4D1B8);
+  static const lcdBorder = Color(0xFF474E42);
+  static const lcdInk = Color(0xFF172014);
+  static const lcdSubInk = Color(0xFF3D4937);
+
+  static const shiftKey = Color(0xFFB5D98A);
+  static const shiftLegend = Color(0xFFC6E38E);
+  static const alphaKey = Color(0xFF8CC5DE);
+  static const alphaLegend = Color(0xFF7FD0F5);
+  static const modeKey = Color(0xFF3A404A);
+  static const dpad = Color(0xFF454C56);
+  static const dpadInner = Color(0xFF2B3038);
+
+  static const funcKey = Color(0xFF2E333B);
+  static const funcText = Color(0xFFF3F6FA);
+  static const digitKey = Color(0xFF6B7380);
+  static const digitText = Color(0xFFFFFFFF);
+  static const opKey = Color(0xFFE7EBF0);
+  static const opText = Color(0xFF12161D);
+  static const acKey = Color(0xFF7D8593);
+  static const eqKey = Color(0xFFEFF3F8);
 }
 
 class ScientificCalculatorSheet extends StatefulWidget {
@@ -50,23 +82,38 @@ class ScientificCalculatorSheet extends StatefulWidget {
 
 class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
   String _expr = '';
+  int _cursor = 0; // authentic Casio insertion cursor inside _expr
   double _lastValue = 0.0;
-  String _preview = '0';
+  String _displayResult = '0';
   String? _error;
   String? _infoBanner;
+
   late AngleUnit _angleUnit;
   bool _isShift = false;
+  bool _isAlpha = false;
   bool _isHyp = false;
+  bool _isSto = false;
   bool _showHistory = false;
   bool _justEvaluated = false;
-  bool _copied = false;
   _DisplayMode _displayMode = _DisplayMode.decimal;
   _CalcDrawer _drawer = _CalcDrawer.none;
 
   double _ans = 0.0;
   double _preAns = 0.0;
-  double _memory = 0.0;
+  // Built-in Casio registers A-F, x, y, M
+  final Map<String, double> _regs = {
+    'a': 0.0,
+    'b': 0.0,
+    'c': 0.0,
+    'd': 0.0,
+    'e': 0.0,
+    'f': 0.0,
+    'x': 0.0,
+    'y': 0.0,
+    'm': 0.0,
+  };
   final List<_CalcHistoryEntry> _history = [];
+  int _historyIdx = -1;
 
   final _calcExprCtrl = TextEditingController(text: 'x^2');
   final _calcACtrl = TextEditingController(text: '0');
@@ -94,6 +141,31 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
     super.dispose();
   }
 
+  UserMathEnv get _effectiveEnv {
+    // Merge Casio STO/RCL registers into env (user-defined constants override).
+    final userNames =
+        widget.env.constants.map((c) => c.name.toLowerCase()).toSet();
+    final extraConsts = <UserConstantDef>[
+      for (final entry in _regs.entries)
+        if (entry.key != 'e' &&
+            entry.key != 'x' &&
+            !userNames.contains(entry.key))
+          UserConstantDef(
+            name: entry.key,
+            expression: MathEvaluator.formatResult(entry.value),
+          ),
+    ];
+    return UserMathEnv(
+      constants: [...widget.env.constants, ...extraConsts],
+      functions: widget.env.functions,
+    );
+  }
+
+  Map<String, double> get _regVars => {
+        'x': _regs['x'] ?? 0.0,
+        'y': _regs['y'] ?? 0.0,
+      };
+
   String _formatByMode(double val) {
     switch (_displayMode) {
       case _DisplayMode.decimal:
@@ -111,96 +183,106 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
     }
   }
 
-  void _updatePreview() {
-    if (_expr.trim().isEmpty) {
-      _lastValue = 0.0;
-      _preview = '0';
-      _error = null;
-      return;
-    }
-    try {
-      final val = MathEvaluator.evaluate(
-        _expr,
-        angleUnit: _angleUnit,
-        ans: _ans,
-        preAns: _preAns,
-        env: widget.env,
-      );
-      _lastValue = val;
-      _preview = _formatByMode(val);
-      _error = null;
-    } on CalcException {
-      _error = null;
-    }
+  void _consumeModifiers() {
+    _isShift = false;
+    _isAlpha = false;
+    _isSto = false;
   }
 
-  void _append(String token, {bool isOperator = false}) {
+  void _insert(String token, {bool isOperator = false, bool keepHyp = false}) {
     setState(() {
       _infoBanner = null;
+      _error = null;
+      _historyIdx = -1;
+
       if (_justEvaluated) {
         if (isOperator) {
-          _expr = _lastValue == 0 ? 'Ans$token' : 'Ans$token';
+          _expr = 'Ans$token';
+          _cursor = _expr.length;
         } else {
           _expr = token;
+          _cursor = _expr.length;
         }
         _justEvaluated = false;
       } else {
-        _expr += token;
+        final safeCur = _cursor.clamp(0, _expr.length);
+        _expr = _expr.substring(0, safeCur) + token + _expr.substring(safeCur);
+        _cursor = safeCur + token.length;
       }
-      _error = null;
+      _consumeModifiers();
+      if (!keepHyp) _isHyp = false;
       _displayMode = _DisplayMode.decimal;
-      _updatePreview();
+    });
+  }
+
+  void _handleAlphaVar(String regKey, String displayToken) {
+    final key = regKey.toLowerCase();
+    if (_isSto) {
+      setState(() {
+        _regs[key] = _lastValue;
+        _infoBanner = 'Ans → ${regKey.toUpperCase()} (${MathEvaluator.formatResult(_lastValue)})';
+        _consumeModifiers();
+      });
+      return;
+    }
+    _insert(displayToken);
+  }
+
+  void _moveCursor(int delta) {
+    setState(() {
+      _justEvaluated = false;
+      _cursor = (_cursor + delta).clamp(0, _expr.length);
+    });
+  }
+
+  void _replayHistory(int delta) {
+    if (_history.isEmpty) return;
+    setState(() {
+      if (_historyIdx == -1 && delta > 0) {
+        _historyIdx = 0;
+      } else {
+        _historyIdx = (_historyIdx + delta).clamp(0, _history.length - 1);
+      }
+      final item = _history[_historyIdx];
+      _expr = item.expression;
+      _cursor = _expr.length;
+      _displayResult = item.result;
+      _justEvaluated = false;
+      _error = null;
     });
   }
 
   void _backspace() {
-    if (_expr.isEmpty) return;
+    if (_expr.isEmpty || _cursor <= 0) return;
     setState(() {
       _justEvaluated = false;
       _infoBanner = null;
+      _error = null;
+      final before = _expr.substring(0, _cursor);
+      final after = _expr.substring(_cursor);
       final match = RegExp(
         r'(PreAns|asinh|acosh|atanh|polang|ranint|nroot|floor|round|asin|acos|atan|acot|sinh|cosh|tanh|sqrt|cbrt|log2|logb|ceil|recx|recy|sin|cos|tan|cot|sec|csc|log|exp|abs|mod|npr|ncr|gcd|lcm|pol|dms|ran|Ans|ln|pi)\(?$',
-      ).firstMatch(_expr);
-      if (match != null) {
-        _expr = _expr.substring(0, match.start);
-      } else {
-        _expr = _expr.substring(0, _expr.length - 1);
-      }
-      _updatePreview();
+      ).firstMatch(before);
+      final cutLen = match != null ? before.length - match.start : 1;
+      _expr = before.substring(0, before.length - cutLen) + after;
+      _cursor = (before.length - cutLen).clamp(0, _expr.length);
+      _consumeModifiers();
     });
   }
 
   void _clearAll() {
     setState(() {
       _expr = '';
+      _cursor = 0;
       _lastValue = 0.0;
-      _preview = '0';
+      _displayResult = '0';
       _error = null;
       _infoBanner = null;
       _justEvaluated = false;
+      _historyIdx = -1;
       _displayMode = _DisplayMode.decimal;
-    });
-  }
-
-  void _toggleSign() {
-    setState(() {
-      if (_justEvaluated) {
-        final s = MathEvaluator.formatResult(-_lastValue);
-        _expr = s;
-        _justEvaluated = false;
-        _updatePreview();
-        return;
-      }
-      if (_expr.isEmpty) {
-        _expr = '-';
-      } else if (_expr.startsWith('-(') && _expr.endsWith(')')) {
-        _expr = _expr.substring(2, _expr.length - 1);
-      } else if (_expr.startsWith('-') && !_expr.contains(RegExp(r'[+*/^]'))) {
-        _expr = _expr.substring(1);
-      } else {
-        _expr = '-($_expr)';
-      }
-      _updatePreview();
+      _consumeModifiers();
+      _isHyp = false;
     });
   }
 
@@ -212,22 +294,28 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
         angleUnit: _angleUnit,
         ans: _ans,
         preAns: _preAns,
-        env: widget.env,
+        variables: _regVars,
+        env: _effectiveEnv,
       );
       final formatted = _formatByMode(val);
       setState(() {
         _history.insert(0, _CalcHistoryEntry(_expr, formatted, _angleUnit.label));
         if (_history.length > 50) _history.removeLast();
+        _historyIdx = -1;
         _preAns = _ans;
         _ans = val;
         _lastValue = val;
-        _preview = formatted;
+        _displayResult = formatted;
         _error = null;
         _infoBanner = null;
         _justEvaluated = true;
+        _consumeModifiers();
       });
     } on CalcException catch (e) {
-      setState(() => _error = e.message);
+      setState(() {
+        _error = 'Syntax/Math ERROR: ${e.message}';
+        _consumeModifiers();
+      });
     }
   }
 
@@ -240,7 +328,8 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
       } else {
         _displayMode = _DisplayMode.decimal;
       }
-      _preview = _formatByMode(_lastValue);
+      _displayResult = _formatByMode(_lastValue);
+      _consumeModifiers();
     });
   }
 
@@ -249,7 +338,8 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
       _displayMode = _displayMode == _DisplayMode.eng
           ? _DisplayMode.decimal
           : _DisplayMode.eng;
-      _preview = _formatByMode(_lastValue);
+      _displayResult = _formatByMode(_lastValue);
+      _consumeModifiers();
     });
   }
 
@@ -258,7 +348,8 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
       _displayMode = _displayMode == _DisplayMode.dms
           ? _DisplayMode.decimal
           : _DisplayMode.dms;
-      _preview = _formatByMode(_lastValue);
+      _displayResult = _formatByMode(_lastValue);
+      _consumeModifiers();
     });
   }
 
@@ -268,24 +359,22 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
       setState(() {
         _infoBanner = '${_lastValue.round()} = $factors';
         _error = null;
+        _consumeModifiers();
       });
     } on CalcException catch (e) {
-      setState(() => _error = e.message);
+      setState(() {
+        _error = e.message;
+        _consumeModifiers();
+      });
     }
   }
 
-  void _memoryOp(String op) {
+  void _memoryPlus(bool subtract) {
     setState(() {
-      switch (op) {
-        case 'MC':
-          _memory = 0.0;
-        case 'MR':
-          _append(MathEvaluator.formatResult(_memory));
-        case 'M+':
-          _memory += _lastValue;
-        case 'M-':
-          _memory -= _lastValue;
-      }
+      _regs['m'] = (_regs['m'] ?? 0.0) + (subtract ? -_lastValue : _lastValue);
+      _infoBanner =
+          'M = ${MathEvaluator.formatResult(_regs['m']!)} (${subtract ? 'M−' : 'M+'})';
+      _consumeModifiers();
     });
   }
 
@@ -305,43 +394,45 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
             a,
             b,
             useDegrees: useDeg,
-            env: widget.env,
+            env: _effectiveEnv,
           );
-          if (v == null) throw const CalcException('Integral undefined on [a, b]');
+          if (v == null) throw const CalcException('Integral undefined on [a,b]');
           res = v;
-          label = '∫[$a,$b] ($expr) dx';
+          label = '∫[$a,$b]($expr)dx';
         case _CalcDrawer.derivative:
           final v = GraphAnalyzer.derivative1(
             expr,
             a,
             useDegrees: useDeg,
-            env: widget.env,
+            env: _effectiveEnv,
           );
           final v2 = GraphAnalyzer.derivative2(
             expr,
             a,
             useDegrees: useDeg,
-            env: widget.env,
+            env: _effectiveEnv,
           );
           if (v == null) throw const CalcException('Derivative undefined at x₀');
           res = v;
           label = 'd/dx($expr)|x=$a';
-          _infoBanner = v2 == null ? null : 'd²/dx² = ${MathEvaluator.formatResult(v2)}';
+          _infoBanner = v2 == null
+              ? null
+              : 'd²/dx² = ${MathEvaluator.formatResult(v2)}';
         case _CalcDrawer.solve:
           res = CasioExtras.solveRoot(
             expr,
             a,
             useDegrees: useDeg,
-            env: widget.env,
+            env: _effectiveEnv,
           );
-          label = 'SOLVE $expr = 0 (x₀=$a)';
+          label = 'SOLVE($expr=0, x₀=$a)';
         case _CalcDrawer.summation:
           res = CasioExtras.summation(
             expr,
             a.round(),
             b.round(),
             useDegrees: useDeg,
-            env: widget.env,
+            env: _effectiveEnv,
           );
           label = 'Σ(${a.round()}..${b.round()}) $expr';
         case _CalcDrawer.product:
@@ -350,7 +441,7 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
             a.round(),
             b.round(),
             useDegrees: useDeg,
-            env: widget.env,
+            env: _effectiveEnv,
           );
           label = 'Π(${a.round()}..${b.round()}) $expr';
         case _CalcDrawer.none:
@@ -363,7 +454,8 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
         _ans = res;
         _lastValue = res;
         _expr = label;
-        _preview = formatted;
+        _cursor = _expr.length;
+        _displayResult = formatted;
         _history.insert(0, _CalcHistoryEntry(label, formatted, _angleUnit.label));
         _error = null;
         _justEvaluated = true;
@@ -373,12 +465,21 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
     }
   }
 
+  void _cycleAngleUnit() {
+    final next = _angleUnit.next;
+    setState(() {
+      _angleUnit = next;
+      _consumeModifiers();
+    });
+    widget.onAngleUnitChanged?.call(next);
+  }
+
   Future<void> _copyResult() async {
-    await Clipboard.setData(ClipboardData(text: _preview));
+    await Clipboard.setData(ClipboardData(text: _displayResult));
     if (!mounted) return;
-    setState(() => _copied = true);
-    Future.delayed(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _copied = false);
+    setState(() {
+      _infoBanner = 'Copied: $_displayResult ✓';
+      _consumeModifiers();
     });
   }
 
@@ -386,279 +487,58 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
     final data = await Clipboard.getData('text/plain');
     final txt = data?.text?.trim();
     if (txt != null && txt.isNotEmpty) {
-      _append(txt);
+      _insert(txt);
     }
   }
 
-  void _cycleAngleUnit() {
-    final next = _angleUnit.next;
-    setState(() {
-      _angleUnit = next;
-      _updatePreview();
-    });
-    widget.onAngleUnitChanged?.call(next);
+  String get _exprWithCursor {
+    final safe = _cursor.clamp(0, _expr.length);
+    return '${_expr.substring(0, safe)}│${_expr.substring(safe)}';
   }
 
   @override
   Widget build(BuildContext context) {
-    final hasUserDefs =
-        widget.env.constants.isNotEmpty || widget.env.functions.isNotEmpty;
+    final content = Container(
+      color: _CasioColors.chassis,
+      child: SafeArea(
+        top: !widget.embedded,
+        child: Column(
+          children: [
+            // Classic Casio fx-991EX LCD Screen
+            _buildLcdScreen(),
 
-    final content = SafeArea(
-      top: !widget.embedded,
-      child: Column(
-        children: [
-          // Display header
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-            decoration: BoxDecoration(
-              color: AppColors.cardBg,
-              border: Border(bottom: BorderSide(color: AppColors.hairline)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Mode badges row
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _BadgeToggle(
-                        label: _angleUnit.label,
-                        active: true,
-                        onTap: _cycleAngleUnit,
-                      ),
-                      const SizedBox(width: 5),
-                      _BadgeToggle(
-                        label: 'SHIFT',
-                        active: _isShift,
-                        color: AppColors.success,
-                        onTap: () => setState(() => _isShift = !_isShift),
-                      ),
-                      const SizedBox(width: 5),
-                      _BadgeToggle(
-                        label: 'HYP',
-                        active: _isHyp,
-                        color: AppColors.moment,
-                        onTap: () => setState(() => _isHyp = !_isHyp),
-                      ),
-                      const SizedBox(width: 5),
-                      _BadgeToggle(
-                        label: _displayMode == _DisplayMode.decimal
-                            ? 'S⇔D'
-                            : (_displayMode == _DisplayMode.improperFrac
-                                ? 'a/b'
-                                : 'w a/b'),
-                        active: _displayMode == _DisplayMode.improperFrac ||
-                            _displayMode == _DisplayMode.mixedFrac,
-                        color: AppColors.shear,
-                        onTap: _cycleSD,
-                      ),
-                      const SizedBox(width: 5),
-                      _BadgeToggle(
-                        label: 'ENG',
-                        active: _displayMode == _DisplayMode.eng,
-                        onTap: _toggleEng,
-                      ),
-                      const SizedBox(width: 5),
-                      _BadgeToggle(
-                        label: '°\'"',
-                        active: _displayMode == _DisplayMode.dms,
-                        onTap: _toggleDms,
-                      ),
-                      const SizedBox(width: 6),
-                      CupertinoButton(
-                        padding: const EdgeInsets.symmetric(horizontal: 5),
-                        minimumSize: Size.zero,
-                        onPressed: () =>
-                            setState(() => _showHistory = !_showHistory),
-                        child: Icon(
-                          CupertinoIcons.clock,
-                          size: 16,
-                          color: _showHistory
-                              ? AppColors.accent
-                              : AppColors.inkSecondary,
-                        ),
-                      ),
-                      CupertinoButton(
-                        padding: const EdgeInsets.symmetric(horizontal: 5),
-                        minimumSize: Size.zero,
-                        onPressed: _copyResult,
-                        child: Icon(
-                          _copied
-                              ? CupertinoIcons.checkmark_alt
-                              : CupertinoIcons.doc_on_doc,
-                          size: 16,
-                          color: _copied ? AppColors.success : AppColors.accent,
-                        ),
-                      ),
-                      CupertinoButton(
-                        padding: const EdgeInsets.symmetric(horizontal: 5),
-                        minimumSize: Size.zero,
-                        onPressed: _pasteExpr,
-                        child: Icon(
-                          CupertinoIcons.doc_on_clipboard,
-                          size: 16,
-                          color: AppColors.inkSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 6),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  reverse: true,
-                  child: Text(
-                    _expr.isEmpty ? ' ' : _expr,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.inkSecondary,
-                      fontFeatures: AppTypography.tabular,
-                    ),
-                  ),
-                ),
-                Row(
-                  children: [
-                    if (_memory.abs() > 1e-12)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        margin: const EdgeInsets.only(right: 8),
-                        decoration: BoxDecoration(
-                          color: AppColors.moment.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: Text(
-                          'M',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.moment,
-                          ),
-                        ),
-                      ),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        reverse: true,
-                        child: Text(
-                          _error ?? _preview,
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                            fontSize: _error != null ? 16 : 29,
-                            fontWeight: FontWeight.w700,
-                            color: _error != null
-                                ? AppColors.danger
-                                : AppColors.ink,
-                            fontFeatures: AppTypography.tabular,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (_infoBanner != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      _infoBanner!,
-                      textAlign: TextAlign.right,
-                      style: AppTypography.mono.copyWith(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.accent,
-                      ),
-                    ),
-                  ),
-                // User Constants & Functions quick-insert strip
-                if (hasUserDefs) ...[
-                  const SizedBox(height: 5),
-                  SizedBox(
-                    height: 24,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        ...widget.env.constants.map(
-                          (c) => Padding(
-                            padding: const EdgeInsets.only(right: 5),
-                            child: CupertinoButton(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              minimumSize: Size.zero,
-                              color: AppColors.accentSoft,
-                              borderRadius: BorderRadius.circular(5),
-                              onPressed: () => _append(c.name),
-                              child: Text(
-                                c.name,
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.accent,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        ...widget.env.functions.map(
-                          (f) => Padding(
-                            padding: const EdgeInsets.only(right: 5),
-                            child: CupertinoButton(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              minimumSize: Size.zero,
-                              color: AppColors.moment.withValues(alpha: 0.14),
-                              borderRadius: BorderRadius.circular(5),
-                              onPressed: () => _append('${f.name}('),
-                              child: Text(
-                                '${f.name}(',
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.moment,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+            // Optional Calculus / Solver drawer
+            if (_drawer != _CalcDrawer.none) _buildCalculusDrawer(),
 
-          // Optional Calculus & Solver inline drawer
-          if (_drawer != _CalcDrawer.none) _buildCalculusDrawer(),
+            // User constants & functions strip (if any)
+            if (widget.env.constants.isNotEmpty ||
+                widget.env.functions.isNotEmpty)
+              _buildUserDefsStrip(),
 
-          // History OR Full Casio-style Keypad
-          if (_showHistory)
-            Expanded(child: _buildHistory())
-          else
-            Expanded(child: _buildKeypad()),
-        ],
+            // History view OR Authentic Casio ClassWiz Keypad
+            if (_showHistory)
+              Expanded(child: _buildHistory())
+            else
+              Expanded(child: _buildCasioKeypad()),
+          ],
+        ),
       ),
     );
 
     if (widget.embedded) return content;
 
     return CupertinoPageScaffold(
-      backgroundColor: AppColors.groupedBg,
+      backgroundColor: _CasioColors.chassis,
       navigationBar: CupertinoNavigationBar(
-        backgroundColor: AppColors.cardBg,
-        border: Border(bottom: BorderSide(color: AppColors.hairline)),
+        backgroundColor: _CasioColors.bezel,
+        border: const Border(bottom: BorderSide(color: _CasioColors.chassisEdge)),
         middle: const Text(
-          'Scientific Calculator',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          'fx-991EX · gravity',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: CupertinoColors.white,
+          ),
         ),
         leading: CupertinoButton(
           padding: EdgeInsets.zero,
@@ -670,27 +550,189 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
     );
   }
 
+  Widget _buildLcdScreen() {
+    final hasM = (_regs['m'] ?? 0.0).abs() > 1e-12;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 7),
+      decoration: BoxDecoration(
+        color: _CasioColors.lcdBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: _CasioColors.lcdBorder, width: 2.5),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x55000000),
+            blurRadius: 4,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Authentic Casio LCD top annunciator strip
+          Row(
+            children: [
+              _LcdBadge('S', active: _isShift),
+              const SizedBox(width: 4),
+              _LcdBadge('A', active: _isAlpha),
+              const SizedBox(width: 4),
+              _LcdBadge('STO', active: _isSto),
+              const SizedBox(width: 4),
+              _LcdBadge('HYP', active: _isHyp),
+              const SizedBox(width: 4),
+              _LcdBadge('M', active: hasM),
+              const SizedBox(width: 4),
+              _LcdBadge(
+                _angleUnit.label,
+                active: true,
+                onTap: _cycleAngleUnit,
+              ),
+              const Spacer(),
+              Text(
+                _displayMode == _DisplayMode.improperFrac
+                    ? 'a/b'
+                    : _displayMode == _DisplayMode.mixedFrac
+                        ? 'w a/b'
+                        : _displayMode == _DisplayMode.eng
+                            ? 'ENG'
+                            : _displayMode == _DisplayMode.dms
+                                ? 'DMS'
+                                : 'Math ▲▼',
+                style: const TextStyle(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w800,
+                  color: _CasioColors.lcdSubInk,
+                  fontFeatures: AppTypography.tabular,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          // Top expression line with blinking-style insertion cursor
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            reverse: true,
+            child: Text(
+              _justEvaluated ? _expr : _exprWithCursor,
+              style: TextStyle(
+                fontFamily: AppTypography.monoFamily,
+                fontFamilyFallback: AppTypography.monoFallback,
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: _CasioColors.lcdInk,
+                fontFeatures: AppTypography.tabular,
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          // Bottom right result line
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            reverse: true,
+            child: Text(
+              _error ?? _displayResult,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontFamily: AppTypography.monoFamily,
+                fontFamilyFallback: AppTypography.monoFallback,
+                fontSize: _error != null ? 13 : 26,
+                fontWeight: FontWeight.w800,
+                color: _CasioColors.lcdInk,
+                fontFeatures: AppTypography.tabular,
+              ),
+            ),
+          ),
+          if (_infoBanner != null)
+            Text(
+              _infoBanner!,
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontFamily: AppTypography.monoFamily,
+                fontFamilyFallback: AppTypography.monoFallback,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                color: _CasioColors.lcdSubInk,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildUserDefsStrip() {
+    return SizedBox(
+      height: 24,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        children: [
+          ...widget.env.constants.map(
+            (c) => Padding(
+              padding: const EdgeInsets.only(right: 5),
+              child: CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                minimumSize: Size.zero,
+                color: _CasioColors.funcKey,
+                borderRadius: BorderRadius.circular(5),
+                onPressed: () => _insert(c.name),
+                child: Text(
+                  c.name,
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: _CasioColors.alphaLegend,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          ...widget.env.functions.map(
+            (f) => Padding(
+              padding: const EdgeInsets.only(right: 5),
+              child: CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                minimumSize: Size.zero,
+                color: _CasioColors.funcKey,
+                borderRadius: BorderRadius.circular(5),
+                onPressed: () => _insert('${f.name}('),
+                child: Text(
+                  '${f.name}(',
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: _CasioColors.shiftLegend,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCalculusDrawer() {
     String title;
     String aLabel;
     String? bLabel;
     switch (_drawer) {
       case _CalcDrawer.integral:
-        title = 'Definite Integral ∫[a, b] f(x) dx';
+        title = '∫dx  Definite Integral [a, b]';
         aLabel = 'a';
         bLabel = 'b';
       case _CalcDrawer.derivative:
-        title = 'Derivative d/dx & d²/dx² at x₀';
+        title = 'd/dx  Derivative at x₀';
         aLabel = 'x₀';
       case _CalcDrawer.solve:
-        title = 'SOLVE f(x) = 0 near x₀';
+        title = 'SOLVE  f(x) = 0 near x₀';
         aLabel = 'x₀';
       case _CalcDrawer.summation:
-        title = 'Summation Σ(x=a..b) f(x)';
+        title = 'Σ  Summation (x = a..b)';
         aLabel = 'a';
         bLabel = 'b';
       case _CalcDrawer.product:
-        title = 'Product Π(x=a..b) f(x)';
+        title = 'Π  Product (x = a..b)';
         aLabel = 'a';
         bLabel = 'b';
       case _CalcDrawer.none:
@@ -698,10 +740,12 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      margin: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+      padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
-        color: AppColors.accentSoft,
-        border: Border(bottom: BorderSide(color: AppColors.hairline)),
+        color: _CasioColors.bezel,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: _CasioColors.chassisEdge),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -711,10 +755,10 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
               Expanded(
                 child: Text(
                   title,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.accent,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: _CasioColors.shiftLegend,
                   ),
                 ),
               ),
@@ -722,37 +766,40 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
                 padding: EdgeInsets.zero,
                 minimumSize: Size.zero,
                 onPressed: () => setState(() => _drawer = _CalcDrawer.none),
-                child: Icon(
+                child: const Icon(
                   CupertinoIcons.xmark_circle_fill,
                   size: 16,
-                  color: AppColors.inkMuted,
+                  color: _CasioColors.digitKey,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           Row(
             children: [
               Expanded(
                 flex: 5,
                 child: CupertinoTextField(
                   controller: _calcExprCtrl,
-                  placeholder: 'f(x), e.g. x^3 - 2*x',
+                  placeholder: 'f(x)',
                   padding: const EdgeInsets.symmetric(
                     horizontal: 7,
                     vertical: 5,
                   ),
-                  style: AppTypography.mono.copyWith(fontSize: 12),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: _CasioColors.lcdInk,
+                    fontWeight: FontWeight.w700,
+                  ),
                   decoration: BoxDecoration(
-                    color: AppColors.cardBg,
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(color: AppColors.border),
+                    color: _CasioColors.lcdBg,
+                    borderRadius: BorderRadius.circular(5),
                   ),
                 ),
               ),
               const SizedBox(width: 5),
               SizedBox(
-                width: 48,
+                width: 46,
                 child: CupertinoTextField(
                   controller: _calcACtrl,
                   placeholder: aLabel,
@@ -764,18 +811,21 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
                     horizontal: 5,
                     vertical: 5,
                   ),
-                  style: AppTypography.mono.copyWith(fontSize: 12),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: _CasioColors.lcdInk,
+                    fontWeight: FontWeight.w700,
+                  ),
                   decoration: BoxDecoration(
-                    color: AppColors.cardBg,
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(color: AppColors.border),
+                    color: _CasioColors.lcdBg,
+                    borderRadius: BorderRadius.circular(5),
                   ),
                 ),
               ),
               if (bLabel != null) ...[
                 const SizedBox(width: 5),
                 SizedBox(
-                  width: 48,
+                  width: 46,
                   child: CupertinoTextField(
                     controller: _calcBCtrl,
                     placeholder: bLabel,
@@ -787,11 +837,14 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
                       horizontal: 5,
                       vertical: 5,
                     ),
-                    style: AppTypography.mono.copyWith(fontSize: 12),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: _CasioColors.lcdInk,
+                      fontWeight: FontWeight.w700,
+                    ),
                     decoration: BoxDecoration(
-                      color: AppColors.cardBg,
-                      borderRadius: BorderRadius.circular(7),
-                      border: Border.all(color: AppColors.border),
+                      color: _CasioColors.lcdBg,
+                      borderRadius: BorderRadius.circular(5),
                     ),
                   ),
                 ),
@@ -800,18 +853,18 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
               CupertinoButton(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 10,
-                  vertical: 6,
+                  vertical: 5,
                 ),
                 minimumSize: Size.zero,
-                color: AppColors.accent,
-                borderRadius: BorderRadius.circular(7),
+                color: _CasioColors.shiftKey,
+                borderRadius: BorderRadius.circular(6),
                 onPressed: _runCalculusDrawer,
                 child: const Text(
-                  'Run',
+                  '=',
                   style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: CupertinoColors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w900,
+                    color: _CasioColors.lcdInk,
                   ),
                 ),
               ),
@@ -824,67 +877,76 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
 
   Widget _buildHistory() {
     if (_history.isEmpty) {
-      return Center(
+      return const Center(
         child: Text(
-          'No calculations yet',
-          style: TextStyle(color: AppColors.inkMuted, fontSize: 14),
+          'No replay history yet',
+          style: TextStyle(color: _CasioColors.digitKey, fontSize: 14),
         ),
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       itemCount: _history.length + 1,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      separatorBuilder: (_, _) => const SizedBox(height: 6),
       itemBuilder: (context, idx) {
         if (idx == _history.length) {
-          return CupertinoButton(
-            onPressed: () => setState(_history.clear),
-            child: Text(
-              'Clear History',
-              style: TextStyle(
-                color: AppColors.danger,
-                fontWeight: FontWeight.w600,
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              CupertinoButton(
+                onPressed: () => setState(() => _showHistory = false),
+                child: const Text(
+                  'Back to Keypad',
+                  style: TextStyle(color: _CasioColors.alphaLegend),
+                ),
               ),
-            ),
+              CupertinoButton(
+                onPressed: () => setState(_history.clear),
+                child: const Text(
+                  'CLR All',
+                  style: TextStyle(color: _CasioColors.shiftLegend),
+                ),
+              ),
+            ],
           );
         }
-        final entry = _history[idx];
+        final e = _history[idx];
         return CupertinoButton(
           padding: EdgeInsets.zero,
           onPressed: () {
             setState(() {
-              _expr = entry.result;
+              _expr = e.expression;
+              _cursor = _expr.length;
+              _displayResult = e.result;
               _showHistory = false;
               _justEvaluated = false;
-              _updatePreview();
             });
           },
           child: Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: AppColors.cardBg,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.hairline),
+              color: _CasioColors.lcdBg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: _CasioColors.lcdBorder),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  '${entry.expression}  [${entry.angleLabel}]',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: AppColors.inkSecondary,
+                  '${e.expression}  [${e.angleLabel}]',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: _CasioColors.lcdSubInk,
                     fontFeatures: AppTypography.tabular,
                   ),
                 ),
-                const SizedBox(height: 2),
                 Text(
-                  '= ${entry.result}',
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.accent,
+                  '= ${e.result}',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: _CasioColors.lcdInk,
                     fontFeatures: AppTypography.tabular,
                   ),
                 ),
@@ -896,359 +958,1004 @@ class _ScientificCalculatorSheetState extends State<ScientificCalculatorSheet> {
     );
   }
 
-  Widget _buildKeypad() {
-    final trigLabel = _isHyp
-        ? (_isShift ? 'asinh' : 'sinh')
-        : (_isShift ? 'sin⁻¹' : 'sin');
-    final cosLabel = _isHyp
-        ? (_isShift ? 'acosh' : 'cosh')
-        : (_isShift ? 'cos⁻¹' : 'cos');
-    final tanLabel = _isHyp
-        ? (_isShift ? 'atanh' : 'tanh')
-        : (_isShift ? 'tan⁻¹' : 'tan');
-
-    final rows = <List<_KeySpec>>[
-      // Calculus, Solver, Summation, Product, Memory
-      [
-        _KeySpec(
-          'SOLVE',
-          () => setState(() => _drawer = _CalcDrawer.solve),
-          kind: _KeyKind.calc,
-        ),
-        _KeySpec(
-          '∫dx',
-          () => setState(() => _drawer = _CalcDrawer.integral),
-          kind: _KeyKind.calc,
-        ),
-        _KeySpec(
-          'd/dx',
-          () => setState(() => _drawer = _CalcDrawer.derivative),
-          kind: _KeyKind.calc,
-        ),
-        _KeySpec(
-          _isShift ? 'Π' : 'Σ',
-          () => setState(
-            () => _drawer =
-                _isShift ? _CalcDrawer.product : _CalcDrawer.summation,
-          ),
-          kind: _KeyKind.calc,
-        ),
-        _KeySpec(
-          _isShift ? 'MC' : 'M+',
-          () => _memoryOp(_isShift ? 'MC' : 'M+'),
-          kind: _KeyKind.muted,
-        ),
-        _KeySpec(
-          _isShift ? 'M−' : 'MR',
-          () => _memoryOp(_isShift ? 'M-' : 'MR'),
-          kind: _KeyKind.muted,
-        ),
-      ],
-      // Logs, powers, roots, inverse/factorial
-      [
-        _KeySpec(
-          _isShift ? 'n!' : 'x⁻¹',
-          () => _append(_isShift ? '!' : '^-1', isOperator: true),
-          kind: _KeyKind.func,
-        ),
-        _KeySpec(
-          _isShift ? '∛' : '√',
-          () => _append(_isShift ? 'cbrt(' : 'sqrt('),
-          kind: _KeyKind.func,
-        ),
-        _KeySpec(
-          _isShift ? 'x³' : 'x²',
-          () => _append(_isShift ? '^3' : '^2', isOperator: true),
-          kind: _KeyKind.func,
-        ),
-        _KeySpec(
-          _isShift ? 'ⁿ√' : 'xʸ',
-          () => _append(
-            _isShift ? 'nroot(' : '^',
-            isOperator: !_isShift,
-          ),
-          kind: _KeyKind.func,
-        ),
-        _KeySpec(
-          _isShift ? '10ˣ' : 'log',
-          () => _append(_isShift ? '10^' : 'log('),
-          kind: _KeyKind.func,
-        ),
-        _KeySpec(
-          _isShift ? 'eˣ' : 'ln',
-          () => _append(_isShift ? 'exp(' : 'ln('),
-          kind: _KeyKind.func,
-        ),
-      ],
-      // Trig, inverse, hyperbolic, cot, log_b, abs
-      [
-        _KeySpec(
-          trigLabel,
-          () => _append(
-            _isHyp
-                ? (_isShift ? 'asinh(' : 'sinh(')
-                : (_isShift ? 'asin(' : 'sin('),
-          ),
-          kind: _KeyKind.func,
-        ),
-        _KeySpec(
-          cosLabel,
-          () => _append(
-            _isHyp
-                ? (_isShift ? 'acosh(' : 'cosh(')
-                : (_isShift ? 'acos(' : 'cos('),
-          ),
-          kind: _KeyKind.func,
-        ),
-        _KeySpec(
-          tanLabel,
-          () => _append(
-            _isHyp
-                ? (_isShift ? 'atanh(' : 'tanh(')
-                : (_isShift ? 'atan(' : 'tan('),
-          ),
-          kind: _KeyKind.func,
-        ),
-        _KeySpec(
-          _isShift ? 'cot⁻¹' : 'cot',
-          () => _append(_isShift ? 'acot(' : 'cot('),
-          kind: _KeyKind.func,
-        ),
-        _KeySpec(
-          _isShift ? 'log₂' : 'logb',
-          () => _append(_isShift ? 'log2(' : 'logb('),
-          kind: _KeyKind.func,
-        ),
-        _KeySpec(
-          _isShift ? 'FACT' : '|x|',
-          _isShift ? _runPrimeFactor : () => _append('abs('),
-          kind: _KeyKind.func,
-        ),
-      ],
-      // Combinatorics, GCD/LCM, Pol/Rec, Ceil/Floor, comma, parens
-      [
-        _KeySpec(
-          _isShift ? 'GCD' : 'nPr',
-          () => _append(_isShift ? 'gcd(' : 'npr('),
-          kind: _KeyKind.muted,
-        ),
-        _KeySpec(
-          _isShift ? 'LCM' : 'nCr',
-          () => _append(_isShift ? 'lcm(' : 'ncr('),
-          kind: _KeyKind.muted,
-        ),
-        _KeySpec(
-          _isShift ? 'ceil' : 'Pol',
-          () => _append(_isShift ? 'ceil(' : 'pol('),
-          kind: _KeyKind.muted,
-        ),
-        _KeySpec(
-          _isShift ? 'floor' : 'Rec',
-          () => _append(_isShift ? 'floor(' : 'recx('),
-          kind: _KeyKind.muted,
-        ),
-        _KeySpec('(', () => _append('('), kind: _KeyKind.muted),
-        _KeySpec(')', () => _append(')'), kind: _KeyKind.muted),
-      ],
-      // Digits 7-9 + mod/comma + backspace + AC
-      [
-        _KeySpec(
-          _isShift ? 'RanInt' : ',',
-          () => _append(_isShift ? 'ranint(' : ','),
-          kind: _KeyKind.muted,
-        ),
-        _KeySpec('7', () => _append('7')),
-        _KeySpec('8', () => _append('8')),
-        _KeySpec('9', () => _append('9')),
-        _KeySpec('⌫', _backspace, kind: _KeyKind.muted),
-        _KeySpec('AC', _clearAll, kind: _KeyKind.danger),
-      ],
-      // Digits 4-6 + × ÷
-      [
-        _KeySpec(
-          _isShift ? 'Ran#' : 'mod',
-          () => _append(_isShift ? 'ran()' : ' mod ', isOperator: !_isShift),
-          kind: _KeyKind.muted,
-        ),
-        _KeySpec('4', () => _append('4')),
-        _KeySpec('5', () => _append('5')),
-        _KeySpec('6', () => _append('6')),
-        _KeySpec('×', () => _append('×', isOperator: true), kind: _KeyKind.op),
-        _KeySpec('÷', () => _append('÷', isOperator: true), kind: _KeyKind.op),
-      ],
-      // Digits 1-3 + + −
-      [
-        _KeySpec('±', _toggleSign, kind: _KeyKind.func),
-        _KeySpec('1', () => _append('1')),
-        _KeySpec('2', () => _append('2')),
-        _KeySpec('3', () => _append('3')),
-        _KeySpec('+', () => _append('+', isOperator: true), kind: _KeyKind.op),
-        _KeySpec('−', () => _append('-', isOperator: true), kind: _KeyKind.op),
-      ],
-      // Bottom row
-      [
-        _KeySpec(
-          _isShift ? 'e' : 'π',
-          () => _append(_isShift ? 'e' : 'π'),
-          kind: _KeyKind.func,
-        ),
-        _KeySpec('0', () => _append('0')),
-        _KeySpec('.', () => _append('.')),
-        _KeySpec(
-          _isShift ? '%' : '×10ˣ',
-          () => _append(_isShift ? '%' : '*10^', isOperator: true),
-          kind: _KeyKind.muted,
-        ),
-        _KeySpec(
-          _isShift ? 'Pre' : 'Ans',
-          () => _append(_isShift ? 'PreAns' : 'Ans'),
-          kind: _KeyKind.func,
-        ),
-        _KeySpec('=', _evaluate, kind: _KeyKind.equals),
-      ],
-    ];
-
+  Widget _buildCasioKeypad() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 6, 8, 10),
+      padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
       child: Column(
-        children: rows.map((row) {
-          return Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2.5),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: row.map((spec) {
-                  return Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2.2),
-                      child: _CalcButton(spec: spec),
-                    ),
-                  );
-                }).toList(),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-}
-
-enum _KeyKind { digit, func, calc, muted, op, danger, equals }
-
-class _KeySpec {
-  const _KeySpec(this.label, this.onTap, {this.kind = _KeyKind.digit});
-  final String label;
-  final VoidCallback onTap;
-  final _KeyKind kind;
-}
-
-class _CalcButton extends StatelessWidget {
-  const _CalcButton({required this.spec});
-  final _KeySpec spec;
-
-  @override
-  Widget build(BuildContext context) {
-    Color bg;
-    Color fg;
-    double fontSize;
-    FontWeight weight;
-
-    switch (spec.kind) {
-      case _KeyKind.digit:
-        bg = AppColors.cardBg;
-        fg = AppColors.ink;
-        fontSize = 18;
-        weight = FontWeight.w600;
-      case _KeyKind.func:
-        bg = AppColors.subtleFill;
-        fg = AppColors.ink;
-        fontSize = 11.5;
-        weight = FontWeight.w600;
-      case _KeyKind.calc:
-        bg = AppColors.moment.withValues(alpha: 0.14);
-        fg = AppColors.moment;
-        fontSize = 10.5;
-        weight = FontWeight.w700;
-      case _KeyKind.muted:
-        bg = AppColors.subtleFill;
-        fg = AppColors.inkSecondary;
-        fontSize = 11.5;
-        weight = FontWeight.w600;
-      case _KeyKind.op:
-        bg = AppColors.accentSoft;
-        fg = AppColors.accent;
-        fontSize = 19;
-        weight = FontWeight.w700;
-      case _KeyKind.danger:
-        bg = AppColors.danger.withValues(alpha: 0.14);
-        fg = AppColors.danger;
-        fontSize = 12.5;
-        weight = FontWeight.w700;
-      case _KeyKind.equals:
-        bg = AppColors.accent;
-        fg = CupertinoColors.white;
-        fontSize = 21;
-        weight = FontWeight.w700;
-    }
-
-    return CupertinoButton(
-      padding: EdgeInsets.zero,
-      minimumSize: Size.zero,
-      color: bg,
-      borderRadius: BorderRadius.circular(10),
-      onPressed: spec.onTap,
-      child: Center(
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Text(
-              spec.label,
-              style: TextStyle(
-                fontSize: fontSize,
-                fontWeight: weight,
-                color: fg,
-                fontFeatures: AppTypography.tabular,
-              ),
+        children: [
+          // Top control cluster: SHIFT / ALPHA / REPLAY D-PAD / MODE / HIST
+          Expanded(
+            flex: 12,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _RoundPillKey(
+                              label: 'SHIFT',
+                              bg: _CasioColors.shiftKey,
+                              fg: _CasioColors.lcdInk,
+                              glow: _isShift,
+                              onTap: () => setState(() {
+                                _isShift = !_isShift;
+                                if (_isShift) _isAlpha = false;
+                              }),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: _RoundPillKey(
+                              label: 'ALPHA',
+                              bg: _CasioColors.alphaKey,
+                              fg: _CasioColors.lcdInk,
+                              glow: _isAlpha,
+                              onTap: () => setState(() {
+                                _isAlpha = !_isAlpha;
+                                if (_isAlpha) _isShift = false;
+                              }),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _CasioKey(
+                                label: 'CALC',
+                                shiftText: 'SOLVE',
+                                onTap: () => setState(
+                                  () => _drawer = _CalcDrawer.solve,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: _CasioKey(
+                                label: '∫dx',
+                                shiftText: 'd/dx',
+                                onTap: () {
+                                  setState(() {
+                                    _drawer = _isShift
+                                        ? _CalcDrawer.derivative
+                                        : _CalcDrawer.integral;
+                                    _consumeModifiers();
+                                  });
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                // Signature oval Casio Replay D-pad
+                _ReplayPad(
+                  onUp: () => _replayHistory(1),
+                  onDown: () => _replayHistory(-1),
+                  onLeft: () => _moveCursor(-1),
+                  onRight: () => _moveCursor(1),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 2,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _RoundPillKey(
+                              label: _angleUnit.label,
+                              bg: _CasioColors.modeKey,
+                              fg: CupertinoColors.white,
+                              onTap: _cycleAngleUnit,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: _RoundPillKey(
+                              label: _showHistory ? 'KEY' : 'HIST',
+                              bg: _CasioColors.modeKey,
+                              fg: _CasioColors.shiftLegend,
+                              onTap: () => setState(
+                                () => _showHistory = !_showHistory,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _CasioKey(
+                                label: 'x⁻¹',
+                                shiftText: 'x!',
+                                onTap: () {
+                                  final tok = _isShift ? '!' : '^-1';
+                                  _insert(tok, isOperator: true);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: _CasioKey(
+                                label: 'Log□',
+                                shiftText: 'Σ',
+                                alphaText: 'Π',
+                                onTap: () {
+                                  if (_isShift) {
+                                    setState(() {
+                                      _drawer = _CalcDrawer.summation;
+                                      _consumeModifiers();
+                                    });
+                                  } else if (_isAlpha) {
+                                    setState(() {
+                                      _drawer = _CalcDrawer.product;
+                                      _consumeModifiers();
+                                    });
+                                  } else {
+                                    _insert('logb(');
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
-        ),
+
+          // Row: a/b, √, x², xʸ, Log, Ln
+          _keyRow([
+            _CasioKey(
+              label: 'a/b',
+              shiftText: 'mod',
+              alphaText: 'log₂',
+              onTap: () {
+                if (_isShift) {
+                  _insert(' mod ', isOperator: true);
+                } else if (_isAlpha) {
+                  _insert('log2(');
+                } else {
+                  _insert('/');
+                }
+              },
+            ),
+            _CasioKey(
+              label: '√□',
+              shiftText: '∛',
+              onTap: () => _insert(_isShift ? 'cbrt(' : 'sqrt('),
+            ),
+            _CasioKey(
+              label: 'x²',
+              shiftText: 'x³',
+              onTap: () => _insert(_isShift ? '^3' : '^2', isOperator: true),
+            ),
+            _CasioKey(
+              label: 'xʸ',
+              shiftText: 'ⁿ√',
+              onTap: () =>
+                  _insert(_isShift ? 'nroot(' : '^', isOperator: !_isShift),
+            ),
+            _CasioKey(
+              label: 'Log',
+              shiftText: '10ˣ',
+              onTap: () => _insert(_isShift ? '10^' : 'log('),
+            ),
+            _CasioKey(
+              label: 'Ln',
+              shiftText: 'eˣ',
+              alphaText: 'e',
+              onTap: () {
+                if (_isAlpha) {
+                  _insert('e');
+                } else {
+                  _insert(_isShift ? 'exp(' : 'ln(');
+                }
+              },
+            ),
+          ], flex: 9),
+
+          // Row: (-), °'", hyp, Sin, Cos, Tan
+          _keyRow([
+            _CasioKey(
+              label: '(−)',
+              shiftText: 'Pol',
+              alphaText: 'a',
+              onTap: () {
+                if (_isShift) {
+                  _insert('pol(');
+                } else if (_isAlpha) {
+                  _handleAlphaVar('a', 'a');
+                } else {
+                  _insert('-');
+                }
+              },
+            ),
+            _CasioKey(
+              label: '° \'"',
+              shiftText: 'FACT',
+              alphaText: 'b',
+              onTap: () {
+                if (_isShift) {
+                  _runPrimeFactor();
+                } else if (_isAlpha) {
+                  _handleAlphaVar('b', 'b');
+                } else {
+                  _toggleDms();
+                }
+              },
+            ),
+            _CasioKey(
+              label: 'hyp',
+              shiftText: '|x|',
+              alphaText: 'c',
+              onTap: () {
+                if (_isShift) {
+                  _insert('abs(');
+                } else if (_isAlpha) {
+                  _handleAlphaVar('c', 'c');
+                } else {
+                  setState(() => _isHyp = !_isHyp);
+                }
+              },
+            ),
+            _CasioKey(
+              label: _isHyp ? 'sinh' : 'Sin',
+              shiftText: _isHyp ? 'asinh' : 'Sin⁻¹',
+              alphaText: 'd',
+              onTap: () {
+                if (_isAlpha) {
+                  _handleAlphaVar('d', 'd');
+                } else {
+                  _insert(
+                    _isHyp
+                        ? (_isShift ? 'asinh(' : 'sinh(')
+                        : (_isShift ? 'asin(' : 'sin('),
+                  );
+                }
+              },
+            ),
+            _CasioKey(
+              label: _isHyp ? 'cosh' : 'Cos',
+              shiftText: _isHyp ? 'acosh' : 'Cos⁻¹',
+              alphaText: 'e',
+              onTap: () {
+                if (_isAlpha) {
+                  _handleAlphaVar('e', 'e');
+                } else {
+                  _insert(
+                    _isHyp
+                        ? (_isShift ? 'acosh(' : 'cosh(')
+                        : (_isShift ? 'acos(' : 'cos('),
+                  );
+                }
+              },
+            ),
+            _CasioKey(
+              label: _isHyp ? 'tanh' : 'Tan',
+              shiftText: _isHyp ? 'atanh' : 'Tan⁻¹',
+              alphaText: 'f',
+              onTap: () {
+                if (_isAlpha) {
+                  _handleAlphaVar('f', 'f');
+                } else {
+                  _insert(
+                    _isHyp
+                        ? (_isShift ? 'atanh(' : 'tanh(')
+                        : (_isShift ? 'atan(' : 'tan('),
+                  );
+                }
+              },
+            ),
+          ], flex: 9),
+
+          // Row: RCL/STO, ENG/Cot, (, ), S⇔D, M+/M-
+          _keyRow([
+            _CasioKey(
+              label: 'RCL',
+              shiftText: 'STO',
+              alphaText: 'M',
+              onTap: () {
+                if (_isShift) {
+                  setState(() {
+                    _isSto = true;
+                    _isShift = false;
+                    _isAlpha = true;
+                  });
+                } else if (_isAlpha) {
+                  _handleAlphaVar('m', 'm');
+                } else {
+                  _insert(MathEvaluator.formatResult(_regs['m'] ?? 0.0));
+                }
+              },
+            ),
+            _CasioKey(
+              label: 'ENG',
+              shiftText: 'Cot',
+              alphaText: 'Cot⁻¹',
+              onTap: () {
+                if (_isShift) {
+                  _insert('cot(');
+                } else if (_isAlpha) {
+                  _insert('acot(');
+                } else {
+                  _toggleEng();
+                }
+              },
+            ),
+            _CasioKey(
+              label: '(',
+              shiftText: '%',
+              alphaText: ',',
+              onTap: () {
+                if (_isShift) {
+                  _insert('%', isOperator: true);
+                } else if (_isAlpha) {
+                  _insert(',');
+                } else {
+                  _insert('(');
+                }
+              },
+            ),
+            _CasioKey(
+              label: ')',
+              shiftText: ',',
+              alphaText: 'x',
+              onTap: () {
+                if (_isShift) {
+                  _insert(',');
+                } else if (_isAlpha) {
+                  _handleAlphaVar('x', 'x');
+                } else {
+                  _insert(')');
+                }
+              },
+            ),
+            _CasioKey(
+              label: 'S⇔D',
+              shiftText: 'Rec',
+              alphaText: 'y',
+              onTap: () {
+                if (_isShift) {
+                  _insert('recx(');
+                } else if (_isAlpha) {
+                  _handleAlphaVar('y', 'y');
+                } else {
+                  _cycleSD();
+                }
+              },
+            ),
+            _CasioKey(
+              label: 'M+',
+              shiftText: 'M−',
+              alphaText: 'm',
+              onTap: () {
+                if (_isAlpha) {
+                  _handleAlphaVar('m', 'm');
+                } else {
+                  _memoryPlus(_isShift);
+                }
+              },
+            ),
+          ], flex: 9),
+
+          // Digit rows (5 columns, authentic Casio slate & white keys!)
+          _keyRow([
+            _CasioKey(
+              label: '7',
+              bg: _CasioColors.digitKey,
+              fg: _CasioColors.digitText,
+              fontSize: 19,
+              shiftText: 'Copy',
+              onTap: () => _isShift ? _copyResult() : _insert('7'),
+            ),
+            _CasioKey(
+              label: '8',
+              bg: _CasioColors.digitKey,
+              fg: _CasioColors.digitText,
+              fontSize: 19,
+              shiftText: 'Paste',
+              onTap: () => _isShift ? _pasteExpr() : _insert('8'),
+            ),
+            _CasioKey(
+              label: '9',
+              bg: _CasioColors.digitKey,
+              fg: _CasioColors.digitText,
+              fontSize: 19,
+              shiftText: 'Ran#',
+              alphaText: 'RanInt',
+              onTap: () {
+                if (_isShift) {
+                  _insert('ran()');
+                } else if (_isAlpha) {
+                  _insert('ranint(');
+                } else {
+                  _insert('9');
+                }
+              },
+            ),
+            _CasioKey(
+              label: '⌫',
+              bg: _CasioColors.acKey,
+              fg: _CasioColors.digitText,
+              fontSize: 17,
+              onTap: _backspace,
+            ),
+            _CasioKey(
+              label: 'AC',
+              bg: _CasioColors.acKey,
+              fg: _CasioColors.digitText,
+              fontSize: 15,
+              shiftText: 'CLR',
+              onTap: _clearAll,
+            ),
+          ], flex: 10),
+
+          _keyRow([
+            _CasioKey(
+              label: '4',
+              bg: _CasioColors.digitKey,
+              fg: _CasioColors.digitText,
+              fontSize: 19,
+              shiftText: 'nPr',
+              alphaText: 'GCD',
+              onTap: () {
+                if (_isShift) {
+                  _insert('npr(');
+                } else if (_isAlpha) {
+                  _insert('gcd(');
+                } else {
+                  _insert('4');
+                }
+              },
+            ),
+            _CasioKey(
+              label: '5',
+              bg: _CasioColors.digitKey,
+              fg: _CasioColors.digitText,
+              fontSize: 19,
+              shiftText: 'nCr',
+              alphaText: 'LCM',
+              onTap: () {
+                if (_isShift) {
+                  _insert('ncr(');
+                } else if (_isAlpha) {
+                  _insert('lcm(');
+                } else {
+                  _insert('5');
+                }
+              },
+            ),
+            _CasioKey(
+              label: '6',
+              bg: _CasioColors.digitKey,
+              fg: _CasioColors.digitText,
+              fontSize: 19,
+              shiftText: 'sec',
+              alphaText: 'csc',
+              onTap: () {
+                if (_isShift) {
+                  _insert('sec(');
+                } else if (_isAlpha) {
+                  _insert('csc(');
+                } else {
+                  _insert('6');
+                }
+              },
+            ),
+            _CasioKey(
+              label: '×',
+              bg: _CasioColors.opKey,
+              fg: _CasioColors.opText,
+              fontSize: 22,
+              shiftText: 'nPr',
+              alphaText: 'GCD',
+              onTap: () {
+                if (_isShift) {
+                  _insert('npr(');
+                } else if (_isAlpha) {
+                  _insert('gcd(');
+                } else {
+                  _insert('×', isOperator: true);
+                }
+              },
+            ),
+            _CasioKey(
+              label: '÷',
+              bg: _CasioColors.opKey,
+              fg: _CasioColors.opText,
+              fontSize: 22,
+              shiftText: 'nCr',
+              alphaText: 'LCM',
+              onTap: () {
+                if (_isShift) {
+                  _insert('ncr(');
+                } else if (_isAlpha) {
+                  _insert('lcm(');
+                } else {
+                  _insert('÷', isOperator: true);
+                }
+              },
+            ),
+          ], flex: 10),
+
+          _keyRow([
+            _CasioKey(
+              label: '1',
+              bg: _CasioColors.digitKey,
+              fg: _CasioColors.digitText,
+              fontSize: 19,
+              shiftText: 'Pol',
+              alphaText: 'Ceil',
+              onTap: () {
+                if (_isShift) {
+                  _insert('pol(');
+                } else if (_isAlpha) {
+                  _insert('ceil(');
+                } else {
+                  _insert('1');
+                }
+              },
+            ),
+            _CasioKey(
+              label: '2',
+              bg: _CasioColors.digitKey,
+              fg: _CasioColors.digitText,
+              fontSize: 19,
+              shiftText: 'Rec',
+              alphaText: 'Floor',
+              onTap: () {
+                if (_isShift) {
+                  _insert('recx(');
+                } else if (_isAlpha) {
+                  _insert('floor(');
+                } else {
+                  _insert('2');
+                }
+              },
+            ),
+            _CasioKey(
+              label: '3',
+              bg: _CasioColors.digitKey,
+              fg: _CasioColors.digitText,
+              fontSize: 19,
+              shiftText: 'round',
+              alphaText: 'abs',
+              onTap: () {
+                if (_isShift) {
+                  _insert('round(');
+                } else if (_isAlpha) {
+                  _insert('abs(');
+                } else {
+                  _insert('3');
+                }
+              },
+            ),
+            _CasioKey(
+              label: '+',
+              bg: _CasioColors.opKey,
+              fg: _CasioColors.opText,
+              fontSize: 22,
+              shiftText: 'Pol',
+              alphaText: 'Ceil',
+              onTap: () {
+                if (_isShift) {
+                  _insert('pol(');
+                } else if (_isAlpha) {
+                  _insert('ceil(');
+                } else {
+                  _insert('+', isOperator: true);
+                }
+              },
+            ),
+            _CasioKey(
+              label: '−',
+              bg: _CasioColors.opKey,
+              fg: _CasioColors.opText,
+              fontSize: 22,
+              shiftText: 'Rec',
+              alphaText: 'Floor',
+              onTap: () {
+                if (_isShift) {
+                  _insert('recx(');
+                } else if (_isAlpha) {
+                  _insert('floor(');
+                } else {
+                  _insert('-', isOperator: true);
+                }
+              },
+            ),
+          ], flex: 10),
+
+          _keyRow([
+            _CasioKey(
+              label: '0',
+              bg: _CasioColors.digitKey,
+              fg: _CasioColors.digitText,
+              fontSize: 19,
+              shiftText: 'Copy',
+              alphaText: 'Paste',
+              onTap: () {
+                if (_isShift) {
+                  _copyResult();
+                } else if (_isAlpha) {
+                  _pasteExpr();
+                } else {
+                  _insert('0');
+                }
+              },
+            ),
+            _CasioKey(
+              label: '.',
+              bg: _CasioColors.digitKey,
+              fg: _CasioColors.digitText,
+              fontSize: 22,
+              shiftText: 'Ran#',
+              alphaText: 'RanInt',
+              onTap: () {
+                if (_isShift) {
+                  _insert('ran()');
+                } else if (_isAlpha) {
+                  _insert('ranint(');
+                } else {
+                  _insert('.');
+                }
+              },
+            ),
+            _CasioKey(
+              label: 'Exp',
+              bg: _CasioColors.digitKey,
+              fg: _CasioColors.digitText,
+              fontSize: 14,
+              shiftText: 'π',
+              alphaText: 'e',
+              onTap: () {
+                if (_isShift) {
+                  _insert('π');
+                } else if (_isAlpha) {
+                  _insert('e');
+                } else {
+                  _insert('*10^', isOperator: true);
+                }
+              },
+            ),
+            _CasioKey(
+              label: 'Ans',
+              bg: _CasioColors.eqKey,
+              fg: _CasioColors.opText,
+              fontSize: 15,
+              alphaText: 'PreAns',
+              onTap: () => _insert(_isAlpha ? 'PreAns' : 'Ans'),
+            ),
+            _CasioKey(
+              label: '=',
+              bg: _CasioColors.eqKey,
+              fg: _CasioColors.opText,
+              fontSize: 24,
+              shiftText: 'History',
+              onTap: () {
+                if (_isShift) {
+                  setState(() {
+                    _showHistory = true;
+                    _consumeModifiers();
+                  });
+                } else {
+                  _evaluate();
+                }
+              },
+            ),
+          ], flex: 10),
+        ],
+      ),
+    );
+  }
+
+  Widget _keyRow(List<Widget> keys, {required int flex}) {
+    return Expanded(
+      flex: flex,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < keys.length; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            Expanded(child: keys[i]),
+          ],
+        ],
       ),
     );
   }
 }
 
-class _BadgeToggle extends StatelessWidget {
-  const _BadgeToggle({
-    required this.label,
-    required this.active,
-    required this.onTap,
-    this.color,
-  });
-
+class _LcdBadge extends StatelessWidget {
+  const _LcdBadge(this.label, {required this.active, this.onTap});
   final String label;
   final bool active;
-  final VoidCallback onTap;
-  final Color? color;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final c = color ?? AppColors.accent;
-    return CupertinoButton(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-      minimumSize: Size.zero,
-      color: active ? c.withValues(alpha: 0.16) : AppColors.subtleFill,
-      borderRadius: BorderRadius.circular(6),
-      onPressed: onTap,
+    final box = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+      decoration: BoxDecoration(
+        color: active ? _CasioColors.lcdInk : const Color(0x00000000),
+        borderRadius: BorderRadius.circular(2.5),
+      ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 10.5,
+          fontSize: 9,
           fontWeight: FontWeight.w800,
-          color: active ? c : AppColors.inkSecondary,
+          color: active
+              ? _CasioColors.lcdBg
+              : _CasioColors.lcdSubInk.withValues(alpha: 0.3),
         ),
       ),
+    );
+    if (onTap == null) return box;
+    return GestureDetector(onTap: onTap, child: box);
+  }
+}
+
+class _RoundPillKey extends StatelessWidget {
+  const _RoundPillKey({
+    required this.label,
+    required this.bg,
+    required this.fg,
+    required this.onTap,
+    this.glow = false,
+  });
+
+  final String label;
+  final Color bg;
+  final Color fg;
+  final VoidCallback onTap;
+  final bool glow;
+
+  @override
+  Widget build(BuildContext context) {
+    return CupertinoButton(
+      padding: EdgeInsets.zero,
+      minimumSize: Size.zero,
+      onPressed: onTap,
+      child: Container(
+        height: 26,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(13),
+          border: Border.all(
+            color: glow ? CupertinoColors.white : const Color(0x33000000),
+            width: glow ? 1.8 : 1.0,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 9.5,
+            fontWeight: FontWeight.w800,
+            color: fg,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReplayPad extends StatelessWidget {
+  const _ReplayPad({
+    required this.onUp,
+    required this.onDown,
+    required this.onLeft,
+    required this.onRight,
+  });
+
+  final VoidCallback onUp;
+  final VoidCallback onDown;
+  final VoidCallback onLeft;
+  final VoidCallback onRight;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 72,
+      height: 54,
+      decoration: BoxDecoration(
+        color: _CasioColors.dpad,
+        borderRadius: BorderRadius.circular(27),
+        border: Border.all(color: _CasioColors.bezel, width: 1.8),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: 24,
+            height: 24,
+            decoration: const BoxDecoration(
+              color: _CasioColors.dpadInner,
+              shape: BoxShape.circle,
+            ),
+          ),
+          Positioned(
+            top: 2,
+            child: GestureDetector(
+              onTap: onUp,
+              behavior: HitTestBehavior.opaque,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                child: Icon(
+                  CupertinoIcons.arrowtriangle_up_fill,
+                  size: 10,
+                  color: CupertinoColors.white,
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 2,
+            child: GestureDetector(
+              onTap: onDown,
+              behavior: HitTestBehavior.opaque,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                child: Icon(
+                  CupertinoIcons.arrowtriangle_down_fill,
+                  size: 10,
+                  color: CupertinoColors.white,
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 3,
+            child: GestureDetector(
+              onTap: onLeft,
+              behavior: HitTestBehavior.opaque,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 3, vertical: 8),
+                child: Icon(
+                  CupertinoIcons.arrowtriangle_left_fill,
+                  size: 10,
+                  color: CupertinoColors.white,
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 3,
+            child: GestureDetector(
+              onTap: onRight,
+              behavior: HitTestBehavior.opaque,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 3, vertical: 8),
+                child: Icon(
+                  CupertinoIcons.arrowtriangle_right_fill,
+                  size: 10,
+                  color: CupertinoColors.white,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CasioKey extends StatelessWidget {
+  const _CasioKey({
+    required this.label,
+    required this.onTap,
+    this.shiftText,
+    this.alphaText,
+    this.bg = _CasioColors.funcKey,
+    this.fg = _CasioColors.funcText,
+    this.fontSize = 12,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final String? shiftText;
+  final String? alphaText;
+  final Color bg;
+  final Color fg;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.end,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Dual printed Casio SHIFT (lime) / ALPHA (cyan) legend strip above key
+        SizedBox(
+          height: 11,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              if (shiftText != null)
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      shiftText!,
+                      style: const TextStyle(
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w800,
+                        color: _CasioColors.shiftLegend,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                const SizedBox.shrink(),
+              if (alphaText != null)
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      alphaText!,
+                      style: const TextStyle(
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w800,
+                        color: _CasioColors.alphaLegend,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: CupertinoButton(
+            padding: EdgeInsets.zero,
+            minimumSize: Size.zero,
+            onPressed: onTap,
+            child: Container(
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(0x44000000),
+                  width: 0.9,
+                ),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: fontSize,
+                      fontWeight: FontWeight.w700,
+                      color: fg,
+                      fontFeatures: AppTypography.tabular,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

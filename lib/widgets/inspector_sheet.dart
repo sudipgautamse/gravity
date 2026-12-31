@@ -1,6 +1,8 @@
 /// iOS-styled property inspector for editing selected nodes and members.
 library;
 
+import 'dart:math' as math;
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 
 import '../models/analysis_result.dart';
@@ -307,7 +309,12 @@ class _MemberInspectorPanelState extends State<MemberInspectorPanel> {
   late TextEditingController _eCtrl;
   late TextEditingController _aCtrl;
   late TextEditingController _iCtrl;
+  late DistributedLoadKind _loadKind;
   late TextEditingController _wyCtrl;
+  late TextEditingController _wyEndCtrl;
+  late TextEditingController _quadACtrl;
+  late TextEditingController _quadBCtrl;
+  late TextEditingController _quadCCtrl;
   late TextEditingController _pyCtrl;
   late double _aRatio;
 
@@ -317,15 +324,36 @@ class _MemberInspectorPanelState extends State<MemberInspectorPanel> {
     _initControllers();
   }
 
+  String _fmtQuadA(MemberDistributedLoad udl, UnitConverter u) {
+    final l1 = u.lengthToSI(1.0);
+    return u.formatNum(u.distributedLoadFromSI(udl.quadA) * l1 * l1, decimals: 2);
+  }
+
+  String _fmtQuadB(MemberDistributedLoad udl, UnitConverter u) {
+    final l1 = u.lengthToSI(1.0);
+    return u.formatNum(u.distributedLoadFromSI(udl.quadB) * l1, decimals: 2);
+  }
+
+  String _fmtQuadC(MemberDistributedLoad udl, UnitConverter u) {
+    return u.formatNum(u.distributedLoadFromSI(udl.quadC), decimals: 2);
+  }
+
   void _initControllers() {
     final u = widget.units;
     final m = widget.member;
+    _loadKind = m.udl.kind;
     _eCtrl = TextEditingController(text: u.formatNum(u.modulusFromSI(m.modulusE), decimals: 1));
     _aCtrl = TextEditingController(text: u.formatNum(u.areaFromSI(m.areaA), decimals: 2));
     _iCtrl = TextEditingController(text: u.formatNum(u.inertiaFromSI(m.inertiaI), decimals: 1));
     _wyCtrl = TextEditingController(
       text: u.formatNum(u.distributedLoadFromSI(m.udl.wy), decimals: 2),
     );
+    _wyEndCtrl = TextEditingController(
+      text: u.formatNum(u.distributedLoadFromSI(m.udl.wyEnd), decimals: 2),
+    );
+    _quadACtrl = TextEditingController(text: _fmtQuadA(m.udl, u));
+    _quadBCtrl = TextEditingController(text: _fmtQuadB(m.udl, u));
+    _quadCCtrl = TextEditingController(text: _fmtQuadC(m.udl, u));
     _pyCtrl = TextEditingController(
       text: u.formatNum(u.forceFromSI(m.pointLoad?.py ?? 0.0), decimals: 2),
     );
@@ -344,10 +372,16 @@ class _MemberInspectorPanelState extends State<MemberInspectorPanel> {
   void _syncControllers() {
     final u = widget.units;
     final m = widget.member;
+    _loadKind = m.udl.kind;
     _eCtrl.text = u.formatNum(u.modulusFromSI(m.modulusE), decimals: 1);
     _aCtrl.text = u.formatNum(u.areaFromSI(m.areaA), decimals: 2);
     _iCtrl.text = u.formatNum(u.inertiaFromSI(m.inertiaI), decimals: 1);
     _wyCtrl.text = u.formatNum(u.distributedLoadFromSI(m.udl.wy), decimals: 2);
+    _wyEndCtrl.text =
+        u.formatNum(u.distributedLoadFromSI(m.udl.wyEnd), decimals: 2);
+    _quadACtrl.text = _fmtQuadA(m.udl, u);
+    _quadBCtrl.text = _fmtQuadB(m.udl, u);
+    _quadCCtrl.text = _fmtQuadC(m.udl, u);
     _pyCtrl.text = u.formatNum(u.forceFromSI(m.pointLoad?.py ?? 0.0), decimals: 2);
     _aRatio = m.pointLoad?.aRatio ?? 0.5;
   }
@@ -358,17 +392,63 @@ class _MemberInspectorPanelState extends State<MemberInspectorPanel> {
     _aCtrl.dispose();
     _iCtrl.dispose();
     _wyCtrl.dispose();
+    _wyEndCtrl.dispose();
+    _quadACtrl.dispose();
+    _quadBCtrl.dispose();
+    _quadCCtrl.dispose();
     _pyCtrl.dispose();
     super.dispose();
+  }
+
+  double _memberLengthSI() {
+    final dx = widget.endNode.x - widget.startNode.x;
+    final dy = widget.endNode.y - widget.startNode.y;
+    final len = math.sqrt(dx * dx + dy * dy);
+    return len > 1e-12 ? len : 1.0;
+  }
+
+  void _switchLoadKind(DistributedLoadKind next) {
+    if (next == _loadKind) return;
+    final u = widget.units;
+    final m = widget.member;
+    final len = _memberLengthSI();
+    final l1 = u.lengthToSI(1.0);
+    setState(() {
+      // Seed the newly selected mode sensibly from the current profile if empty/zero.
+      if (next == DistributedLoadKind.linearUvl) {
+        final curW2 = double.tryParse(_wyEndCtrl.text.trim()) ?? 0.0;
+        final curW1 = double.tryParse(_wyCtrl.text.trim()) ?? 0.0;
+        if (curW2.abs() < 1e-9 && curW1.abs() > 1e-9 && _loadKind == DistributedLoadKind.udl) {
+          _wyEndCtrl.text = _wyCtrl.text;
+        }
+      } else if (next == DistributedLoadKind.parabolicUvl) {
+        final a0 = double.tryParse(_quadACtrl.text.trim()) ?? 0.0;
+        final b0 = double.tryParse(_quadBCtrl.text.trim()) ?? 0.0;
+        final c0 = double.tryParse(_quadCCtrl.text.trim()) ?? 0.0;
+        if (a0.abs() < 1e-9 && b0.abs() < 1e-9 && c0.abs() < 1e-9) {
+          final p = m.udl.polyCoeffs(len);
+          _quadCCtrl.text = u.formatNum(u.distributedLoadFromSI(p[0]), decimals: 2);
+          _quadBCtrl.text = u.formatNum(u.distributedLoadFromSI(p[1]) * l1, decimals: 2);
+          _quadACtrl.text = u.formatNum(u.distributedLoadFromSI(p[2]) * l1 * l1, decimals: 2);
+        }
+      }
+      _loadKind = next;
+    });
+    _apply();
   }
 
   void _apply() {
     final u = widget.units;
     final m = widget.member;
+    final l1 = u.lengthToSI(1.0);
     final e = double.tryParse(_eCtrl.text.trim());
     final a = double.tryParse(_aCtrl.text.trim());
     final iz = double.tryParse(_iCtrl.text.trim());
     final wy = double.tryParse(_wyCtrl.text.trim());
+    final wyEnd = double.tryParse(_wyEndCtrl.text.trim());
+    final qa = double.tryParse(_quadACtrl.text.trim());
+    final qb = double.tryParse(_quadBCtrl.text.trim());
+    final qc = double.tryParse(_quadCCtrl.text.trim());
     final py = double.tryParse(_pyCtrl.text.trim());
 
     final pySI = py != null ? u.forceToSI(py) : (m.pointLoad?.py ?? 0.0);
@@ -381,7 +461,14 @@ class _MemberInspectorPanelState extends State<MemberInspectorPanel> {
         inertiaI: (iz != null && iz > 0) ? u.inertiaToSI(iz) : m.inertiaI,
         udl: MemberDistributedLoad(
           wx: m.udl.wx,
+          kind: _loadKind,
           wy: wy != null ? u.distributedLoadToSI(wy) : m.udl.wy,
+          wyEnd: wyEnd != null ? u.distributedLoadToSI(wyEnd) : m.udl.wyEnd,
+          quadA: qa != null
+              ? u.distributedLoadToSI(qa) / (l1 * l1)
+              : m.udl.quadA,
+          quadB: qb != null ? u.distributedLoadToSI(qb) / l1 : m.udl.quadB,
+          quadC: qc != null ? u.distributedLoadToSI(qc) : m.udl.quadC,
         ),
         pointLoad: clearPt ? null : MemberPointLoad(aRatio: _aRatio, py: pySI),
         clearPointLoad: clearPt,
@@ -477,25 +564,105 @@ class _MemberInspectorPanelState extends State<MemberInspectorPanel> {
           ),
           if (isFrame) ...[
             const SizedBox(height: 12),
-            _SectionLabel('MEMBER LOADS (LOCAL +y\' · tap ± for −)'),
-            Row(
-              children: [
-                Expanded(
-                  child: _NumericField(
-                    label: 'UDL wy (${u.distributedLoadUnit})',
-                    controller: _wyCtrl,
-                    onSubmitted: _apply,
+            _SectionLabel('DISTRIBUTED LOAD (LOCAL +y\' · tap ± for −)'),
+            CupertinoSlidingSegmentedControl<DistributedLoadKind>(
+              groupValue: _loadKind,
+              backgroundColor: AppColors.subtleFill,
+              thumbColor: AppColors.cardBg,
+              children: {
+                for (final k in DistributedLoadKind.values)
+                  k: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Text(
+                      k.label,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: _loadKind == k
+                            ? AppColors.accent
+                            : AppColors.inkSecondary,
+                      ),
+                    ),
+                  ),
+              },
+              onValueChanged: (next) {
+                if (next != null) _switchLoadKind(next);
+              },
+            ),
+            const SizedBox(height: 8),
+            if (_loadKind == DistributedLoadKind.udl)
+              _NumericField(
+                label: 'UDL wy (${u.distributedLoadUnit})',
+                controller: _wyCtrl,
+                onSubmitted: _apply,
+              )
+            else if (_loadKind == DistributedLoadKind.linearUvl)
+              Row(
+                children: [
+                  Expanded(
+                    child: _NumericField(
+                      label: 'w₁ start (${u.distributedLoadUnit})',
+                      controller: _wyCtrl,
+                      onSubmitted: _apply,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _NumericField(
+                      label: 'w₂ end (${u.distributedLoadUnit})',
+                      controller: _wyEndCtrl,
+                      onSubmitted: _apply,
+                    ),
+                  ),
+                ],
+              )
+            else ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 5),
+                child: Text(
+                  'w(x) = a·x² + b·x + c  (${u.distributedLoadUnit}, x in ${u.lengthUnit} from N${m.startNodeId})',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.inkSecondary,
+                    fontFeatures: AppTypography.tabular,
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _NumericField(
-                    label: 'Point Py (${u.forceUnit})',
-                    controller: _pyCtrl,
-                    onSubmitted: _apply,
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: _NumericField(
+                      label: 'a (x²)',
+                      controller: _quadACtrl,
+                      onSubmitted: _apply,
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _NumericField(
+                      label: 'b (x)',
+                      controller: _quadBCtrl,
+                      onSubmitted: _apply,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _NumericField(
+                      label: 'c (const)',
+                      controller: _quadCCtrl,
+                      onSubmitted: _apply,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
+            _SectionLabel('POINT LOAD (LOCAL +y\' · tap ± for −)'),
+            _NumericField(
+              label: 'Point Py (${u.forceUnit})',
+              controller: _pyCtrl,
+              onSubmitted: _apply,
             ),
             const SizedBox(height: 8),
             Row(

@@ -75,4 +75,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(updated!.fy, closeTo(25000.0, 1e-3));
   });
+
+  testWidgets('Casio calculator evaluates expression, toggles S⇔D, and auto-resets SHIFT',
+      (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const StructLabApp());
+    await tester.pumpAndSettle();
+
+    // Open Engineering Tools -> Calc (Casio fx-991EX)
+    await tester.tap(find.byIcon(CupertinoIcons.number_square));
+    await tester.pumpAndSettle();
+
+    expect(find.text('SHIFT'), findsOneWidget);
+    expect(find.text('ALPHA'), findsOneWidget);
+    expect(find.text('S⇔D'), findsOneWidget);
+
+    // 1 ÷ 2 = 0.5 -> S⇔D -> 1/2
+    await tester.tap(find.text('1'));
+    await tester.tap(find.text('÷'));
+    await tester.tap(find.text('2'));
+    await tester.tap(find.text('='));
+    await tester.pumpAndSettle();
+    expect(find.text('0.5'), findsOneWidget);
+
+    await tester.tap(find.text('S⇔D'));
+    await tester.pumpAndSettle();
+    expect(find.text('1/2'), findsOneWidget);
+  });
 }

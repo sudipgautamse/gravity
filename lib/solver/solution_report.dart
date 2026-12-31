@@ -349,10 +349,25 @@ class SolutionReportGenerator {
         final tr = mr.trace;
         b.writeln('Member ${m.displayLabel} (L = ${units.formatLength(tr.length, decimals: 3)}):');
         if (!m.udl.isZero) {
-          b.writeln(
-            '  Local UDL: wx = ${units.formatDistributedLoad(m.udl.wx)}, '
-            'wy = ${units.formatDistributedLoad(m.udl.wy)}',
-          );
+          switch (m.udl.kind) {
+            case DistributedLoadKind.udl:
+              b.writeln(
+                '  Local UDL: wx = ${units.formatDistributedLoad(m.udl.wx)}, '
+                'wy = ${units.formatDistributedLoad(m.udl.wy)}',
+              );
+            case DistributedLoadKind.linearUvl:
+              b.writeln(
+                '  Local Linear UVL: w1 = ${units.formatDistributedLoad(m.udl.wy)} → '
+                'w2 = ${units.formatDistributedLoad(m.udl.wyEnd)}',
+              );
+            case DistributedLoadKind.parabolicUvl:
+              final p = m.udl.polyCoeffs(tr.length);
+              b.writeln(
+                '  Local 2nd° UVL: w(x) = (${units.formatCompact(units.distributedLoadFromSI(p[2]) * units.lengthToSI(1) * units.lengthToSI(1))})x² '
+                '+ (${units.formatCompact(units.distributedLoadFromSI(p[1]) * units.lengthToSI(1))})x '
+                '+ (${units.formatCompact(units.distributedLoadFromSI(p[0]))}) ${units.distributedLoadUnit}',
+              );
+          }
         }
         final pl = m.pointLoad;
         if (pl != null && !pl.isZero) {

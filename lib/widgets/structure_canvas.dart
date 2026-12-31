@@ -1034,32 +1034,122 @@ class _StructurePainter extends CustomPainter {
         final p1 = _toScreen(n1.x, n1.y, size);
         final p2 = _toScreen(n2.x, n2.y, size);
 
-        if (m.udl.wy.abs() > 1e-6) {
-          final sign = m.udl.wy > 0 ? 1.0 : -1.0;
-          const h = 24.0;
-          final tailShift = nScreen * (-sign * h);
-          final tipShift = nScreen * (-sign * 3.0);
-          final count = ((p2 - p1).distance / 28).clamp(4, 12).round();
-          for (var i = 0; i <= count; i++) {
-            final t = i / count;
-            final base = p1 + (p2 - p1) * t;
-            _drawArrow(
+        if (!m.udl.isTransverseZero) {
+          final isUdl = m.udl.kind == DistributedLoadKind.udl;
+          final maxH = isUdl ? 24.0 : 30.0;
+          const samples = 24;
+          var maxAbsW = 0.0;
+          var peakW = 0.0;
+          var peakT = 0.5;
+          for (var i = 0; i <= samples; i++) {
+            final t = i / samples;
+            final w = m.udl.intensityAt(t * len, len);
+            if (w.abs() > maxAbsW) {
+              maxAbsW = w.abs();
+              peakW = w;
+              peakT = t;
+            }
+          }
+
+          if (maxAbsW > 1e-6) {
+            final envPath = Path();
+            final fillPath = Path()..moveTo(p1.dx, p1.dy);
+            for (var i = 0; i <= samples; i++) {
+              final t = i / samples;
+              final w = m.udl.intensityAt(t * len, len);
+              final base = p1 + (p2 - p1) * t;
+              final tail = base + nScreen * (-(w / maxAbsW) * maxH);
+              if (i == 0) {
+                envPath.moveTo(tail.dx, tail.dy);
+              } else {
+                envPath.lineTo(tail.dx, tail.dy);
+              }
+              fillPath.lineTo(tail.dx, tail.dy);
+            }
+            fillPath
+              ..lineTo(p2.dx, p2.dy)
+              ..close();
+            if (!isUdl) {
+              canvas.drawPath(
+                fillPath,
+                Paint()
+                  ..color = AppColors.load.withValues(alpha: 0.10)
+                  ..style = PaintingStyle.fill,
+              );
+            }
+
+            final count = ((p2 - p1).distance / 28).clamp(5, 12).round();
+            for (var i = 0; i <= count; i++) {
+              final t = i / count;
+              final w = m.udl.intensityAt(t * len, len);
+              final frac = w.abs() / maxAbsW;
+              if (frac < 0.08) continue;
+              final sgn = w >= 0 ? 1.0 : -1.0;
+              final base = p1 + (p2 - p1) * t;
+              final tail = base + nScreen * (-(w / maxAbsW) * maxH);
+              final tip = base + nScreen * (-sgn * 3.0);
+              if ((tail - tip).distance >= 7.0) {
+                _drawArrow(
+                  canvas,
+                  tail,
+                  tip,
+                  AppColors.load,
+                  strokeWidth: 1.5,
+                  headSize: 5.5,
+                );
+              } else {
+                canvas.drawLine(
+                  tail,
+                  tip,
+                  loadPaint..strokeWidth = 1.4,
+                );
+              }
+            }
+
+            canvas.drawPath(
+              envPath,
+              Paint()
+                ..color = AppColors.load
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 1.6
+                ..strokeJoin = StrokeJoin.round,
+            );
+
+            final labelSign = peakW >= 0 ? 1.0 : -1.0;
+            String badgeText;
+            Offset badgePos;
+            if (isUdl) {
+              badgeText =
+                  units.formatDistributedLoad(m.udl.wy.abs(), decimals: 1);
+              badgePos = (p1 + p2) * 0.5 +
+                  nScreen * (-labelSign * (maxH + 13.0));
+            } else if (m.udl.kind == DistributedLoadKind.linearUvl) {
+              final w1 = units.distributedLoadFromSI(m.udl.intensityAt(0, len));
+              final w2 =
+                  units.distributedLoadFromSI(m.udl.intensityAt(len, len));
+              final sameSign = (w1 * w2) >= 0;
+              final s1 = units.formatNum(sameSign ? w1.abs() : w1, decimals: 1);
+              final s2 = units.formatNum(sameSign ? w2.abs() : w2, decimals: 1);
+              badgeText = '$s1 → $s2 ${units.distributedLoadUnit}';
+              badgePos = p1 +
+                  (p2 - p1) * peakT +
+                  nScreen * (-labelSign * (maxH + 13.0));
+            } else {
+              badgeText =
+                  'w(x) max ${units.formatDistributedLoad(peakW.abs(), decimals: 1)}';
+              badgePos = p1 +
+                  (p2 - p1) * peakT +
+                  nScreen * (-labelSign * (maxH + 14.0));
+            }
+
+            _drawBadgeText(
               canvas,
-              base + tailShift,
-              base + tipShift,
-              AppColors.load,
-              strokeWidth: 1.5,
-              headSize: 5.5,
+              badgeText,
+              badgePos,
+              textColor: AppColors.load,
+              bgColor: AppColors.cardBg.withValues(alpha: 0.92),
             );
           }
-          canvas.drawLine(p1 + tailShift, p2 + tailShift, loadPaint..strokeWidth = 1.6);
-          _drawBadgeText(
-            canvas,
-            units.formatDistributedLoad(m.udl.wy.abs(), decimals: 1),
-            (p1 + p2) * 0.5 + tailShift + nScreen * (-sign * 13),
-            textColor: AppColors.load,
-            bgColor: AppColors.cardBg.withValues(alpha: 0.92),
-          );
         }
 
         final pl = m.pointLoad;

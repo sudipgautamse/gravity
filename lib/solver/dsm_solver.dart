@@ -354,15 +354,28 @@ class DsmSolver {
         final c = pm.c;
         final s = pm.s;
         if (!pm.member.udl.isZero) {
-          final wx = pm.member.udl.wx;
-          final wy = pm.member.udl.wy;
-          final fgx = (wx * c - wy * s) * l;
-          final fgy = (wx * s + wy * c) * l;
-          final mx = (pm.n1.x + pm.n2.x) * 0.5;
-          final my = (pm.n1.y + pm.n2.y) * 0.5;
-          appFx += fgx;
-          appFy += fgy;
-          appMz += mx * fgy - my * fgx;
+          final wxTotal = pm.member.udl.wx * l;
+          final wyTotal = pm.member.udl.totalTransverseForce(l);
+          // Axial uniform load acts at midpoint; transverse UVL acts at exact centroid x_bar.
+          if (wxTotal.abs() > 1e-12) {
+            final fgx = wxTotal * c;
+            final fgy = wxTotal * s;
+            final mx = (pm.n1.x + pm.n2.x) * 0.5;
+            final my = (pm.n1.y + pm.n2.y) * 0.5;
+            appFx += fgx;
+            appFy += fgy;
+            appMz += mx * fgy - my * fgx;
+          }
+          if (wyTotal.abs() > 1e-12) {
+            final xBar = pm.member.udl.centroidX(l);
+            final fgx = -wyTotal * s;
+            final fgy = wyTotal * c;
+            final cx = pm.n1.x + xBar * c;
+            final cy = pm.n1.y + xBar * s;
+            appFx += fgx;
+            appFy += fgy;
+            appMz += cx * fgy - cy * fgx;
+          }
         }
         final pl = pm.member.pointLoad;
         if (pl != null && !pl.isZero) {
@@ -419,20 +432,20 @@ class DsmSolver {
     );
   }
 
-  /// Fixed-end forces {q_f} in local frame coordinates for member loads.
+  /// Fixed-end forces {q_f} in local frame coordinates for member loads
+  /// (handles UDL, Linear UVL, 2nd-degree parabolic UVL, and point loads).
   static List<double> _frameFixedEndLocal(StructuralMember m, double l) {
     final qf = List<double>.filled(6, 0.0);
 
-    // Uniform distributed load (wx, wy)
     if (!m.udl.isZero) {
       final wx = m.udl.wx;
-      final wy = m.udl.wy;
       qf[0] += -wx * l / 2.0;
       qf[3] += -wx * l / 2.0;
-      qf[1] += -wy * l / 2.0;
-      qf[2] += -wy * l * l / 12.0;
-      qf[4] += -wy * l / 2.0;
-      qf[5] += wy * l * l / 12.0;
+      final fe = m.udl.fixedEndTransverse(l);
+      qf[1] += fe[0];
+      qf[2] += fe[1];
+      qf[4] += fe[2];
+      qf[5] += fe[3];
     }
 
     // Point load (px, py) at a = aRatio * L
@@ -521,7 +534,6 @@ class DsmSolver {
     final l = pm.length;
     final ei = pm.member.modulusE * pm.member.inertiaI;
     final wx = pm.member.udl.wx;
-    final wy = pm.member.udl.wy;
     final pl = pm.member.pointLoad;
     final hasPt = pl != null && !pl.isZero;
     final ptA = hasPt ? pl.aRatio.clamp(0.01, 0.99) * l : 0.0;
@@ -565,10 +577,13 @@ class DsmSolver {
       final pxStep = afterPt ? pl.px : 0.0;
       final pyStep = afterPt ? pl.py : 0.0;
 
-      // Exact internal equilibrium along [0, x] cut:
+      // Exact internal equilibrium along [0, x] cut (UDL, Linear UVL, 2nd° UVL):
       final axial = -fu1 - wx * x - pxStep;
-      final shear = fv1 + wy * x + pyStep;
-      final moment = -fm1 + fv1 * x + 0.5 * wy * x * x + (afterPt ? pl.py * (x - ptA) : 0.0);
+      final shear = fv1 + pm.member.udl.shearContribution(x, l) + pyStep;
+      final moment = -fm1 +
+          fv1 * x +
+          pm.member.udl.momentContribution(x, l) +
+          (afterPt ? pl.py * (x - ptA) : 0.0);
 
       // Local displacements: axial linear + Hermite cubic + clamped particular solution.
       final u = u1 * (1.0 - xi) + u2 * xi;
@@ -582,9 +597,8 @@ class DsmSolver {
       var v = n1h * v1 + n2h * t1 + n3h * v2 + n4h * t2;
 
       if (ei > 0) {
-        if (wy.abs() > 1e-9) {
-          final lMinusX = l - x;
-          v += (wy * x * x * lMinusX * lMinusX) / (24.0 * ei);
+        if (!pm.member.udl.isTransverseZero) {
+          v += pm.member.udl.particularDeflectionEI(x, l) / ei;
         }
         if (hasPt && pl.py.abs() > 1e-9) {
           final l2 = l * l;

@@ -80,18 +80,173 @@ class StructuralNode {
   }
 }
 
-/// Uniform distributed load acting along the full length of a frame member,
-/// expressed in the member's **local** axes:
-/// - `wx`: axial intensity along +x' (from start node to end node), N/m
-/// - `wy`: transverse intensity along +y' (90° CCW from +x'), N/m
-///   (for a horizontal member left-to-right, downward gravity load is negative wy).
+enum DistributedLoadKind {
+  udl('UDL'),
+  linearUvl('UVL Linear'),
+  parabolicUvl('UVL 2nd°');
+
+  const DistributedLoadKind(this.label);
+  final String label;
+}
+
+/// Distributed load acting along the full length `[0, L]` of a frame member,
+/// expressed in the member's **local** axes (`+x'` along member, `+y'` 90° CCW):
+/// - `wx`: uniform axial intensity along `+x'`, N/m
+/// - `kind == udl`: constant transverse load `wy`, N/m
+/// - `kind == linearUvl`: linear variation from `wy` at `x=0` to `wyEnd` at `x=L`, N/m
+/// - `kind == parabolicUvl`: 2nd-degree function `w(x) = quadA·x² + quadB·x + quadC`,
+///   where `x` is in meters from start node and `w(x)` is in N/m.
 class MemberDistributedLoad {
-  const MemberDistributedLoad({this.wx = 0.0, this.wy = 0.0});
+  const MemberDistributedLoad({
+    this.wx = 0.0,
+    this.wy = 0.0,
+    this.kind = DistributedLoadKind.udl,
+    this.wyEnd = 0.0,
+    this.quadA = 0.0,
+    this.quadB = 0.0,
+    this.quadC = 0.0,
+  });
 
   final double wx;
   final double wy;
+  final DistributedLoadKind kind;
+  final double wyEnd;
+  final double quadA; // N/m³
+  final double quadB; // N/m²
+  final double quadC; // N/m
 
-  bool get isZero => wx.abs() < 1e-9 && wy.abs() < 1e-9;
+  bool get isTransverseZero {
+    switch (kind) {
+      case DistributedLoadKind.udl:
+        return wy.abs() < 1e-9;
+      case DistributedLoadKind.linearUvl:
+        return wy.abs() < 1e-9 && wyEnd.abs() < 1e-9;
+      case DistributedLoadKind.parabolicUvl:
+        return quadA.abs() < 1e-12 &&
+            quadB.abs() < 1e-12 &&
+            quadC.abs() < 1e-9;
+    }
+  }
+
+  bool get isZero => wx.abs() < 1e-9 && isTransverseZero;
+
+  /// Returns `[c, b, a]` such that `w(x) = c + b*x + a*x^2` (N/m, `x` in m).
+  List<double> polyCoeffs(double length) {
+    switch (kind) {
+      case DistributedLoadKind.udl:
+        return [wy, 0.0, 0.0];
+      case DistributedLoadKind.linearUvl:
+        final slope = length > 1e-12 ? (wyEnd - wy) / length : 0.0;
+        return [wy, slope, 0.0];
+      case DistributedLoadKind.parabolicUvl:
+        return [quadC, quadB, quadA];
+    }
+  }
+
+  double intensityAt(double x, double length) {
+    final p = polyCoeffs(length);
+    return p[0] + p[1] * x + p[2] * x * x;
+  }
+
+  /// Exact `∫_0^x w(t) dt` (N).
+  double shearContribution(double x, double length) {
+    final p = polyCoeffs(length);
+    return p[0] * x + 0.5 * p[1] * x * x + (p[2] * x * x * x) / 3.0;
+  }
+
+  /// Exact `∫_0^x (x - t) w(t) dt` (N·m).
+  double momentContribution(double x, double length) {
+    final p = polyCoeffs(length);
+    final x2 = x * x;
+    return 0.5 * p[0] * x2 +
+        (p[1] * x2 * x) / 6.0 +
+        (p[2] * x2 * x2) / 12.0;
+  }
+
+  /// Exact total transverse force `∫_0^L w(t) dt` (N).
+  double totalTransverseForce(double length) =>
+      shearContribution(length, length);
+
+  /// Exact centroid `x_bar` of transverse load along `[0, L]` (m).
+  double centroidX(double length) {
+    final total = totalTransverseForce(length);
+    if (total.abs() < 1e-12) return length * 0.5;
+    final p = polyCoeffs(length);
+    final l2 = length * length;
+    final firstMom = 0.5 * p[0] * l2 +
+        (p[1] * l2 * length) / 3.0 +
+        (p[2] * l2 * l2) / 4.0;
+    return firstMom / total;
+  }
+
+  /// Exact fixed-end force vector `[qf1(V1), qf2(M1), qf4(V2), qf5(M2)]`
+  /// via 5-point Gauss-Legendre quadrature (exact up to degree 9 polynomials;
+  /// integrand `N_i(ξ)·w(x)` is at most degree 5).
+  List<double> fixedEndTransverse(double length) {
+    if (isTransverseZero || length <= 1e-12) {
+      return const [0.0, 0.0, 0.0, 0.0];
+    }
+    const pts = <double>[
+      -0.9061798459386640,
+      -0.5384693101056831,
+      0.0,
+      0.5384693101056831,
+      0.9061798459386640,
+    ];
+    const wts = <double>[
+      0.2369268850561891,
+      0.4786286704993665,
+      0.5688888888888889,
+      0.4786286704993665,
+      0.2369268850561891,
+    ];
+
+    var f1 = 0.0;
+    var m1 = 0.0;
+    var f2 = 0.0;
+    var m2 = 0.0;
+    final halfL = 0.5 * length;
+
+    for (var i = 0; i < pts.length; i++) {
+      final xi = 0.5 * (pts[i] + 1.0); // map [-1, 1] -> [0, 1]
+      final x = xi * length;
+      final w = intensityAt(x, length);
+      final jacW = wts[i] * halfL * w;
+
+      final xi2 = xi * xi;
+      final xi3 = xi2 * xi;
+      final n1 = 1.0 - 3.0 * xi2 + 2.0 * xi3;
+      final n2 = length * (xi - 2.0 * xi2 + xi3);
+      final n3 = 3.0 * xi2 - 2.0 * xi3;
+      final n4 = length * (-xi2 + xi3);
+
+      // Fixed-end reaction opposes applied load w(x).
+      f1 -= n1 * jacW;
+      m1 -= n2 * jacW;
+      f2 -= n3 * jacW;
+      m2 -= n4 * jacW;
+    }
+
+    return [f1, m1, f2, m2];
+  }
+
+  /// Exact clamped-clamped particular `EI·v_p(x)` for `[c, b, a]` load.
+  double particularDeflectionEI(double x, double length) {
+    if (isTransverseZero || length <= 1e-12) return 0.0;
+    final p = polyCoeffs(length);
+    final fe = fixedEndTransverse(length);
+    // Reaction at x=0 on member cut: V1 = fe[0], M(0) = -fe[1].
+    final rV1 = fe[0];
+    final rM1 = -fe[1];
+    final x2 = x * x;
+    final x3 = x2 * x;
+    final x4 = x2 * x2;
+    return 0.5 * rM1 * x2 +
+        (rV1 * x3) / 6.0 +
+        (p[0] * x4) / 24.0 +
+        (p[1] * x4 * x) / 120.0 +
+        (p[2] * x4 * x2) / 360.0;
+  }
 }
 
 /// Point load acting on a frame member at distance ratio `aRatio` (0..1)

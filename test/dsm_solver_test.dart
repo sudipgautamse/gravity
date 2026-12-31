@@ -235,6 +235,110 @@ void main() {
       expect(r3.reactions[1]!.rx, closeTo(56250.0, 1.0));
       expect(r3.reactions[13]!.rx, closeTo(-56250.0, 1.0));
     });
+
+    test('Fixed-fixed beam with triangular Linear UVL (0 -> -w0)', () {
+      const l = 6.0;
+      const w0 = 12000.0; // 12 kN/m peak at right end
+      const e = 200e9;
+      const a = 60e-4;
+      const iz = 10000e-8;
+
+      const model = StructuralModel(
+        name: 'Fixed-Fixed Linear UVL',
+        mode: AnalysisMode.frame,
+        nodes: [
+          StructuralNode(id: 1, x: 0, y: 0, support: SupportType.fixed),
+          StructuralNode(id: 2, x: l, y: 0, support: SupportType.fixed),
+        ],
+        members: [
+          StructuralMember(
+            id: 1,
+            startNodeId: 1,
+            endNodeId: 2,
+            modulusE: e,
+            areaA: a,
+            inertiaI: iz,
+            udl: MemberDistributedLoad(
+              kind: DistributedLoadKind.linearUvl,
+              wy: 0.0,
+              wyEnd: -w0,
+            ),
+          ),
+        ],
+      );
+
+      final res = DsmSolver.solve(model);
+      expect(res.isSuccess, isTrue);
+      expect(res.equilibrium!.isBalanced, isTrue);
+      expect(res.reactions[1]!.ry, closeTo(3.0 * w0 * l / 20.0, 1e-1));
+      expect(res.reactions[2]!.ry, closeTo(7.0 * w0 * l / 20.0, 1e-1));
+
+      final mr = res.memberResults[1]!;
+      expect(mr.startMoment, closeTo(-w0 * l * l / 30.0, 1.0));
+      expect(mr.endMoment, closeTo(-w0 * l * l / 20.0, 1.0));
+
+      final report = SolutionReportGenerator.generate(
+        model: model,
+        result: res,
+        units: const UnitConverter(UnitSystem.si),
+      );
+      expect(report.fullText, contains('Linear UVL'));
+    });
+
+    test('Simply supported beam with 2nd-degree parabolic UVL', () {
+      const l = 6.0;
+      const w0 = 10000.0; // peak downward intensity at midspan: w(x) = -4w0(x/L)(1-x/L)
+      const quadA = 4.0 * w0 / (l * l);
+      const quadB = -4.0 * w0 / l;
+      const e = 200e9;
+      const a = 60e-4;
+      const iz = 10000e-8;
+
+      const model = StructuralModel(
+        name: 'SS Parabolic UVL',
+        mode: AnalysisMode.frame,
+        nodes: [
+          StructuralNode(id: 1, x: 0, y: 0, support: SupportType.pinned),
+          StructuralNode(id: 2, x: l, y: 0, support: SupportType.rollerX),
+        ],
+        members: [
+          StructuralMember(
+            id: 1,
+            startNodeId: 1,
+            endNodeId: 2,
+            modulusE: e,
+            areaA: a,
+            inertiaI: iz,
+            udl: MemberDistributedLoad(
+              kind: DistributedLoadKind.parabolicUvl,
+              quadA: quadA,
+              quadB: quadB,
+              quadC: 0.0,
+            ),
+          ),
+        ],
+      );
+
+      final res = DsmSolver.solve(model);
+      expect(res.isSuccess, isTrue);
+      expect(res.equilibrium!.isBalanced, isTrue);
+      // Total load = 2/3 * w0 * L => symmetric reactions = w0 * L / 3
+      expect(res.reactions[1]!.ry, closeTo(w0 * l / 3.0, 1e-1));
+      expect(res.reactions[2]!.ry, closeTo(w0 * l / 3.0, 1e-1));
+
+      final mr = res.memberResults[1]!;
+      // Exact midspan moment = 5 * w0 * L^2 / 48
+      expect(mr.maxPositiveMoment, closeTo(5.0 * w0 * l * l / 48.0, 1.0));
+      expect(mr.startMoment, closeTo(0.0, 1e-2));
+      expect(mr.endMoment, closeTo(0.0, 1e-2));
+
+      final report = SolutionReportGenerator.generate(
+        model: model,
+        result: res,
+        units: const UnitConverter(UnitSystem.us),
+      );
+      expect(report.fullText, contains('2nd° UVL'));
+    });
   });
 
   group('UnitConverter round-trip accuracy', () {
