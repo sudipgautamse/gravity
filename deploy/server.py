@@ -16,10 +16,18 @@ PORT = int(os.environ.get("PORT", "8080"))
 class PwaHandler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         path = self.path.split("?", 1)[0]
-        if path.endswith(("index.html", "manifest.json", "flutter_service_worker.js")):
-            self.send_header("Cache-Control", "no-cache")
+        if path in ("", "/") or path.endswith((
+            ".html",
+            ".js",
+            ".json",
+            ".png",
+        )):
+            # Ensure iPhone Safari always fetches the latest build & icons.
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("Expires", "0")
         else:
-            self.send_header("Cache-Control", "public, max-age=3600")
+            self.send_header("Cache-Control", "public, max-age=86400")
         super().end_headers()
 
     def do_GET(self):
