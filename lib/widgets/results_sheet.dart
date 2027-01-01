@@ -124,7 +124,7 @@ class ResultsSheet extends StatelessWidget {
                                   ),
                                 ),
                                 Text(
-                                  'Procedure, matrices, equilibrium check & copyable text',
+                                  'DSM, Moment-Area & Graphical methods · copyable text',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: Color(0xE6FFFFFF),
