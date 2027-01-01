@@ -695,3 +695,321 @@ class _LegendDot extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// 3. Daryl L. Logan Graphical Transformation Card (x,y -> x',y', C, S, {d'})
+// ---------------------------------------------------------------------------
+
+class LoganTransformDiagramCard extends StatelessWidget {
+  const LoganTransformDiagramCard({
+    super.key,
+    required this.data,
+    required this.units,
+  });
+
+  final LoganGraphicalMemberData data;
+  final UnitConverter units;
+
+  @override
+  Widget build(BuildContext context) {
+    // Pick whichever end node has non-zero displacement so the projection vector
+    // is always illustrative (e.g., if Node 1 is pinned/fixed at (0,0)).
+    final d1Mag = math.sqrt(data.u1 * data.u1 + data.v1 * data.v1);
+    final d2Mag = math.sqrt(data.u2 * data.u2 + data.v2 * data.v2);
+    final useEnd = d1Mag < 1e-9 && d2Mag > 1e-9;
+    final nodeLabel = useEnd ? 'N${data.endNodeId}' : 'N${data.startNodeId}';
+    final uDisp = useEnd ? data.u2 : data.u1;
+    final vDisp = useEnd ? data.v2 : data.v1;
+    final uLoc = useEnd ? data.u2Local : data.u1Local;
+    final vLoc = useEnd ? data.v2Local : data.v1Local;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.cardBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Logan Graphical Axes & Vector Projection — ${data.label}',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+              Text(
+                'θ = ${data.angleDeg.toStringAsFixed(1)}°',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.accent,
+                  fontFeatures: AppTypography.tabular,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 220,
+            child: CustomPaint(
+              painter: _LoganTransformPainter(
+                data: data,
+                nodeLabel: nodeLabel,
+                uGlobal: uDisp,
+                vGlobal: vDisp,
+                uLocal: uLoc,
+                vLocal: vLoc,
+                units: units,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _StatPill(
+                label: 'C = cos θ',
+                value: data.cosTheta.toStringAsFixed(4),
+                color: AppColors.accent,
+              ),
+              _StatPill(
+                label: 'S = sin θ',
+                value: data.sinTheta.toStringAsFixed(4),
+                color: AppColors.moment,
+              ),
+              _StatPill(
+                label: 'u\' ($nodeLabel)',
+                value: units.formatDisplacement(uLoc, decimals: 3),
+                color: AppColors.tension,
+              ),
+              _StatPill(
+                label: 'v\' ($nodeLabel)',
+                value: units.formatDisplacement(vLoc, decimals: 3),
+                color: AppColors.deformed,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LoganTransformPainter extends CustomPainter {
+  _LoganTransformPainter({
+    required this.data,
+    required this.nodeLabel,
+    required this.uGlobal,
+    required this.vGlobal,
+    required this.uLocal,
+    required this.vLocal,
+    required this.units,
+  });
+
+  final LoganGraphicalMemberData data;
+  final String nodeLabel;
+  final double uGlobal;
+  final double vGlobal;
+  final double uLocal;
+  final double vLocal;
+  final UnitConverter units;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final origin = Offset(size.width * 0.42, size.height * 0.56);
+    final axisLen = math.min(size.width, size.height) * 0.37;
+    final c = data.cosTheta;
+    final s = data.sinTheta;
+
+    // 1. Global x, y axes (dashed)
+    final gPaint = Paint()
+      ..color = AppColors.inkMuted.withValues(alpha: 0.55)
+      ..strokeWidth = 1.2;
+    _drawDashedLine(canvas, Offset(origin.dx - axisLen * 0.55, origin.dy),
+        Offset(origin.dx + axisLen * 1.15, origin.dy), gPaint);
+    _drawDashedLine(canvas, Offset(origin.dx, origin.dy + axisLen * 0.55),
+        Offset(origin.dx, origin.dy - axisLen * 0.95), gPaint);
+    _drawLabel(canvas, '+x', Offset(origin.dx + axisLen * 1.18, origin.dy - 6),
+        AppColors.inkMuted, 10);
+    _drawLabel(canvas, '+y', Offset(origin.dx - 7, origin.dy - axisLen * 1.07),
+        AppColors.inkMuted, 10);
+
+    // Local axis screen unit vectors (+x' = (c, -s), +y' = (-s, -c))
+    final ux = Offset(c, -s);
+    final uy = Offset(-s, -c);
+
+    // 2. Right-triangle legs Δx = C·L and Δy = S·L showing graphical C, S
+    final memberTip = origin + ux * (axisLen * 0.90);
+    final corner = Offset(memberTip.dx, origin.dy);
+    final triPaint = Paint()
+      ..color = AppColors.accent.withValues(alpha: 0.28)
+      ..strokeWidth = 1.3;
+    _drawDashedLine(canvas, memberTip, corner, triPaint);
+    if (c.abs() > 0.15 && s.abs() > 0.15) {
+      _drawLabel(
+        canvas,
+        'C=${c.toStringAsFixed(2)}',
+        Offset(0.5 * (origin.dx + corner.dx) - 18, origin.dy + (s >= 0 ? 4 : -14)),
+        AppColors.accent,
+        9.0,
+      );
+      _drawLabel(
+        canvas,
+        'S=${s.toStringAsFixed(2)}',
+        Offset(corner.dx + (c >= 0 ? 4 : -42), 0.5 * (corner.dy + memberTip.dy) - 6),
+        AppColors.moment,
+        9.0,
+      );
+    }
+
+    // 3. Local x' and y' axes
+    _drawArrow(canvas, origin, origin + ux * (axisLen * 1.02), AppColors.accent, 2.3);
+    _drawArrow(canvas, origin, origin + uy * (axisLen * 0.78), AppColors.moment, 1.9);
+    _drawLabel(
+      canvas,
+      "x'",
+      origin + ux * (axisLen * 1.12) - const Offset(5, 6),
+      AppColors.accent,
+      11,
+    );
+    _drawLabel(
+      canvas,
+      "y'",
+      origin + uy * (axisLen * 0.89) - const Offset(5, 6),
+      AppColors.moment,
+      11,
+    );
+
+    // 4. Angle arc θ CCW from global +x to local +x'
+    final angleRad = math.atan2(s, c); // CCW from +x
+    if (angleRad.abs() > 0.03) {
+      final arcR = 26.0;
+      canvas.drawArc(
+        Rect.fromCircle(center: origin, radius: arcR),
+        0,
+        -angleRad, // negative sweep on screen = CCW
+        false,
+        Paint()
+          ..color = AppColors.accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      );
+      final midAng = angleRad * 0.5;
+      final labelPt = origin + Offset(math.cos(midAng), -math.sin(midAng)) * (arcR + 12);
+      _drawLabel(canvas, 'θ', labelPt - const Offset(4, 6), AppColors.accent, 10.5);
+    }
+
+    // 5. Displacement vector d = (u, v) projected orthogonally onto (x', y')
+    final dMag = math.sqrt(uGlobal * uGlobal + vGlobal * vGlobal);
+    if (dMag > 1e-12) {
+      final vecScale = (axisLen * 0.62) / dMag;
+      final dTip = origin + Offset(uGlobal * vecScale, -vGlobal * vecScale);
+      final pX = origin + ux * (uLocal * vecScale);
+      final pY = origin + uy * (vLocal * vecScale);
+
+      final projPaint = Paint()
+        ..color = AppColors.deformed.withValues(alpha: 0.55)
+        ..strokeWidth = 1.2;
+      _drawDashedLine(canvas, dTip, pX, projPaint);
+      _drawDashedLine(canvas, dTip, pY, projPaint);
+
+      _drawArrow(canvas, origin, dTip, AppColors.deformed, 2.5);
+      canvas.drawCircle(pX, 3.0, Paint()..color = AppColors.tension);
+      canvas.drawCircle(pY, 3.0, Paint()..color = AppColors.deformed);
+      _drawLabel(
+        canvas,
+        'd($nodeLabel)',
+        dTip + const Offset(5, -7),
+        AppColors.deformed,
+        9.5,
+      );
+    } else {
+      _drawLabel(
+        canvas,
+        'Fixed/pinned end (d = 0)',
+        Offset(10, 8),
+        AppColors.inkMuted,
+        9.5,
+      );
+    }
+
+    // Origin joint dot
+    canvas.drawCircle(origin, 4.2, Paint()..color = AppColors.ink);
+    canvas.drawCircle(origin, 2.0, Paint()..color = AppColors.cardBg);
+  }
+
+  void _drawDashedLine(Canvas canvas, Offset a, Offset b, Paint paint) {
+    final diff = b - a;
+    final len = diff.distance;
+    if (len < 1) return;
+    final dir = diff / len;
+    var d = 0.0;
+    while (d < len) {
+      canvas.drawLine(a + dir * d, a + dir * math.min(d + 5.0, len), paint);
+      d += 8.5;
+    }
+  }
+
+  void _drawArrow(Canvas canvas, Offset a, Offset b, Color color, double width) {
+    final diff = b - a;
+    final len = diff.distance;
+    if (len < 1) return;
+    canvas.drawLine(
+      a,
+      b,
+      Paint()
+        ..color = color
+        ..strokeWidth = width
+        ..strokeCap = StrokeCap.round,
+    );
+    final dir = diff / len;
+    final head = math.min(8.0, len * 0.35);
+    final perp = Offset(-dir.dy, dir.dx);
+    canvas.drawPath(
+      Path()
+        ..moveTo(b.dx, b.dy)
+        ..lineTo(b.dx - dir.dx * head + perp.dx * (head * 0.48),
+            b.dy - dir.dy * head + perp.dy * (head * 0.48))
+        ..lineTo(b.dx - dir.dx * head - perp.dx * (head * 0.48),
+            b.dy - dir.dy * head - perp.dy * (head * 0.48))
+        ..close(),
+      Paint()..color = color,
+    );
+  }
+
+  void _drawLabel(
+    Canvas canvas,
+    String text,
+    Offset pos,
+    Color color,
+    double size,
+  ) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontSize: size,
+          fontWeight: FontWeight.w700,
+          color: color,
+          fontFeatures: AppTypography.tabular,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, pos);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LoganTransformPainter oldDelegate) =>
+      oldDelegate.data.memberId != data.memberId ||
+      oldDelegate.units.system != units.system;
+}

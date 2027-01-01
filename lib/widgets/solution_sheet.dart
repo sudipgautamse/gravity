@@ -36,6 +36,8 @@ class _SolutionSheetState extends State<SolutionSheet> {
   bool _includeMatrices = true;
   bool _copied = false;
   int? _selectedMaMemberId;
+  int? _selectedLoganMemberId;
+  bool _useForcePolygon = false; // false = Daryl L. Logan's [T] Graphical Method
   int? _selectedJointNodeId; // null = External Force Polygon
   final Set<String> _collapsedSteps = {};
 
@@ -50,13 +52,19 @@ class _SolutionSheetState extends State<SolutionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final report = SolutionReportMethods.generateForMethod(
-      method: _method,
-      model: widget.model,
-      result: widget.result,
-      units: widget.units,
-      includeFullMatrices: _includeMatrices,
-    );
+    final report = (_method == SolutionMethod.graphical && _useForcePolygon)
+        ? SolutionReportMethods.generateGraphical(
+            model: widget.model,
+            result: widget.result,
+            units: widget.units,
+          )
+        : SolutionReportMethods.generateForMethod(
+            method: _method,
+            model: widget.model,
+            result: widget.result,
+            units: widget.units,
+            includeFullMatrices: _includeMatrices,
+          );
 
     return CupertinoPageScaffold(
       backgroundColor: AppColors.groupedBg,
@@ -165,15 +173,22 @@ class _SolutionSheetState extends State<SolutionSheet> {
                     children: {
                       for (final m in SolutionMethod.values)
                         m: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 5),
-                          child: Text(
-                            m.shortLabel,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: _method == m
-                                  ? AppColors.accent
-                                  : AppColors.inkSecondary,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 5,
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              m.shortLabel,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: _method == m
+                                    ? AppColors.accent
+                                    : AppColors.inkSecondary,
+                              ),
                             ),
                           ),
                         ),
@@ -276,6 +291,95 @@ class _SolutionSheetState extends State<SolutionSheet> {
     }
 
     if (_method == SolutionMethod.graphical) {
+      final subToggle = Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: CupertinoSlidingSegmentedControl<bool>(
+          groupValue: _useForcePolygon,
+          backgroundColor: AppColors.subtleFill,
+          thumbColor: AppColors.cardBg,
+          children: {
+            false: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Text(
+                'Logan [T] Method',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: !_useForcePolygon
+                      ? AppColors.accent
+                      : AppColors.inkSecondary,
+                ),
+              ),
+            ),
+            true: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Text(
+                'Force Polygon',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: _useForcePolygon
+                      ? AppColors.accent
+                      : AppColors.inkSecondary,
+                ),
+              ),
+            ),
+          },
+          onValueChanged: (val) {
+            if (val != null) setState(() => _useForcePolygon = val);
+          },
+        ),
+      );
+
+      if (!_useForcePolygon) {
+        final la = LoganGraphicalAnalysis.compute(widget.model, widget.result);
+        if (la.members.isEmpty) return subToggle;
+        final selected = la.members.firstWhere(
+          (m) => m.memberId == _selectedLoganMemberId,
+          orElse: () => la.members.first,
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            subToggle,
+            if (la.members.length > 1)
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: la.members.map((m) {
+                    final active = m.memberId == selected.memberId;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6, bottom: 8),
+                      child: CupertinoButton(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 5,
+                        ),
+                        minimumSize: Size.zero,
+                        color: active ? AppColors.accent : AppColors.cardBg,
+                        borderRadius: BorderRadius.circular(8),
+                        onPressed: () =>
+                            setState(() => _selectedLoganMemberId = m.memberId),
+                        child: Text(
+                          '${m.label} (${m.angleDeg.toStringAsFixed(0)}°)',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: active
+                                ? CupertinoColors.white
+                                : AppColors.inkSecondary,
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            LoganTransformDiagramCard(data: selected, units: widget.units),
+          ],
+        );
+      }
+
       final ga = GraphicalAnalysisData.compute(widget.model, widget.result);
       final isTruss = widget.model.mode == AnalysisMode.truss;
       final selectedJoint = (_selectedJointNodeId != null && isTruss)
@@ -288,6 +392,7 @@ class _SolutionSheetState extends State<SolutionSheet> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          subToggle,
           if (isTruss && ga.joints.isNotEmpty)
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -366,7 +471,104 @@ class _SolutionSheetState extends State<SolutionSheet> {
       );
     }
 
+    if (_method == SolutionMethod.mixed) {
+      final isFrame = widget.model.mode == AnalysisMode.frame;
+      final eqOk = widget.result.equilibrium?.isBalanced ?? false;
+      final la = LoganGraphicalAnalysis.compute(widget.model, widget.result);
+      final ma = isFrame
+          ? MomentAreaAnalysis.compute(widget.model, widget.result)
+          : null;
+      final orthoOk = la.members.every((m) => m.orthogonalityError < 1e-10);
+      final maOk = ma == null
+          ? true
+          : ma.members.every((m) => (m.thetaBA - m.dsmThetaBA).abs() < 1e-5);
+      final ds = widget.model.staticIndeterminacy;
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.cardBg,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.hairline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Mixed Method Cross-Verification',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${isFrame ? 'Frame / Beam' : '2D Truss'} · Ds = ${ds >= 0 ? '+$ds' : '$ds'} · '
+                  'All applicable methods unified',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppColors.inkSecondary,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    _mixedBadge('DSM Equilibrium', eqOk),
+                    _mixedBadge('Logan [T]', orthoOk),
+                    if (isFrame)
+                      _mixedBadge('Moment-Area', maOk)
+                    else
+                      _mixedBadge('Stress [C\']', eqOk),
+                    _mixedBadge(
+                      isFrame ? 'Force Polygon' : 'Cremona Joints',
+                      eqOk,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (isFrame && ma != null && ma.members.isNotEmpty)
+            MomentAreaDiagramCard(data: ma.members.first, units: widget.units)
+          else if (la.members.isNotEmpty)
+            LoganTransformDiagramCard(
+              data: la.members.first,
+              units: widget.units,
+            ),
+        ],
+      );
+    }
+
     return null;
+  }
+
+  Widget _mixedBadge(String label, bool ok) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: ok ? AppColors.successBg : AppColors.warningBg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: (ok ? AppColors.success : AppColors.warning)
+              .withValues(alpha: 0.3),
+        ),
+      ),
+      child: Text(
+        '$label ${ok ? '✓' : '!'}',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: ok ? AppColors.successText : AppColors.warningText,
+        ),
+      ),
+    );
   }
 
   Widget _buildStepsList(SolutionReport report) {

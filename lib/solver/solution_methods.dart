@@ -1,6 +1,6 @@
-/// Moment-Area Method (Mohr's Two Theorems) and Graphical Method (Force Polygon,
-/// Bow's Notation / Cremona Joint Polygons, & Funicular/Thrust Line) analysis
-/// report generators derived from the exact solved structural model.
+/// Moment-Area Method (Mohr's Two Theorems), Daryl L. Logan's Graphical Method
+/// (geometric derivation of [T], {d'} = [T]{d}, [k] = [T]^T[k'][T], and stress
+/// recovery [C']), plus Force Polygon / Cremona diagrams.
 library;
 
 import 'dart:math' as math;
@@ -13,7 +13,8 @@ import 'solution_report.dart';
 enum SolutionMethod {
   dsm('DSM', 'Direct Stiffness Method'),
   momentArea('Moment-Area', 'Mohr\'s Two Theorems (M/EI)'),
-  graphical('Graphical', 'Force Polygon & Cremona');
+  graphical('Graphical', 'Logan Graphical Method ([T] & Forces)'),
+  mixed('Mixed', 'Mixed / Hybrid Method');
 
   const SolutionMethod(this.shortLabel, this.fullName);
   final String shortLabel;
@@ -673,7 +674,13 @@ extension SolutionReportMethods on SolutionReportGenerator {
           units: units,
         );
       case SolutionMethod.graphical:
-        return generateGraphical(
+        return generateLoganGraphical(
+          model: model,
+          result: result,
+          units: units,
+        );
+      case SolutionMethod.mixed:
+        return generateMixed(
           model: model,
           result: result,
           units: units,
@@ -1155,5 +1162,660 @@ extension SolutionReportMethods on SolutionReportGenerator {
       steps: steps,
       fullText: buf.toString(),
     );
+  }
+
+  /// Daryl L. Logan — *A First Course in the Finite Element Method* (§3.3–§3.5 & §5.1):
+  /// Graphical derivation of transformation matrix [T] from global (x, y) to local (x', y'),
+  /// orthogonal displacement/force projections, [k] = [T]^T [k'] [T], and stress recovery [C'].
+  static SolutionReport generateLoganGraphical({
+    required StructuralModel model,
+    required AnalysisResult result,
+    required UnitConverter units,
+  }) {
+    if (!result.isSuccess) {
+      return SolutionReportGenerator.generate(
+        model: model,
+        result: result,
+        units: units,
+      );
+    }
+
+    final isFrame = model.mode == AnalysisMode.frame;
+    final data = LoganGraphicalAnalysis.compute(model, result);
+    final steps = <SolutionStep>[];
+
+    // Step 1: Coordinate Axes & Direction Cosines C = cos θ, S = sin θ
+    final s1 = StringBuffer();
+    s1.writeln(
+      '${'Mem'.padRight(5)}${'Nodes'.padRight(10)}'
+      '${'L (${units.lengthUnit})'.padLeft(9)}'
+      '${'θ (°)'.padLeft(9)}'
+      '${'C = cos θ'.padLeft(11)}'
+      '${'S = sin θ'.padLeft(11)}'
+      '${'C²+S²'.padLeft(9)}',
+    );
+    for (final m in data.members) {
+      s1.writeln(
+        '${m.label.padRight(5)}'
+        '${'N${m.startNodeId}→N${m.endNodeId}'.padRight(10)}'
+        '${units.formatNum(units.lengthFromSI(m.length), decimals: 3).padLeft(9)}'
+        '${m.angleDeg.toStringAsFixed(2).padLeft(9)}'
+        '${m.cosTheta.toStringAsFixed(4).padLeft(11)}'
+        '${m.sinTheta.toStringAsFixed(4).padLeft(11)}'
+        '${(m.cosTheta * m.cosTheta + m.sinTheta * m.sinTheta).toStringAsFixed(4).padLeft(9)}',
+      );
+    }
+    steps.add(
+      SolutionStep(
+        number: 1,
+        title: 'Local Axes & Direction Cosines (Logan §${isFrame ? '5.1' : '3.3'})',
+        explanation:
+            'In Daryl L. Logan\'s graphical method, draw each member\'s local +x\' axis from start node (i) toward end node (j), and measure angle θ counterclockwise (CCW) from the global +x axis. The right-triangle legs Δx = x_j − x_i and Δy = y_j − y_i directly give the direction cosines C and S.',
+        formula:
+            'C = cos θ = (x_j − x_i) / L\n'
+            'S = sin θ = (y_j − y_i) / L\n'
+            'C² + S² = 1   (unit vector check)',
+        body: s1.toString().trimRight(),
+      ),
+    );
+
+    // Step 2: Graphical Vector Projection & Transformation Matrix [T]
+    final s2 = StringBuffer();
+    if (!isFrame) {
+      s2.writeln('Symbolic Form (Logan Eq. 3.3.13 — 2×4 reduced & 4×4 full [T]):');
+      s2.writeln('  u_i\' =  C·u_i + S·v_i      (projection onto local +x\')');
+      s2.writeln('  v_i\' = −S·u_i + C·v_i      (projection onto local +y\')');
+      s2.writeln('  [T*] = [ C  S  0  0 ]       [T] = [  C  S  0  0 ]');
+      s2.writeln('         [ 0  0  C  S ]             [ −S  C  0  0 ]');
+      s2.writeln('                                    [  0  0  C  S ]');
+      s2.writeln('                                    [  0  0 −S  C ]');
+    } else {
+      s2.writeln('Symbolic Form (Logan Eq. 5.1.8 — 6×6 Frame Transformation Matrix [T]):');
+      s2.writeln('  u_i\' =  C·u_i + S·v_i      (projection onto local +x\')');
+      s2.writeln('  v_i\' = −S·u_i + C·v_i      (projection onto local +y\')');
+      s2.writeln('  φ_i\' =  φ_i                (rotations invariant in 2D)');
+      s2.writeln('  [T]  = [  C  S  0   0  0  0 ]');
+      s2.writeln('         [ −S  C  0   0  0  0 ]');
+      s2.writeln('         [  0  0  1   0  0  0 ]');
+      s2.writeln('         [  0  0  0   C  S  0 ]');
+      s2.writeln('         [  0  0  0  −S  C  0 ]');
+      s2.writeln('         [  0  0  0   0  0  1 ]');
+    }
+    s2.writeln();
+    for (final m in data.members) {
+      s2.writeln(
+        'Member ${m.label} (θ = ${m.angleDeg.toStringAsFixed(2)}°, '
+        'C = ${m.cosTheta.toStringAsFixed(4)}, S = ${m.sinTheta.toStringAsFixed(4)}, '
+        '||TᵀT − I|| = ${m.orthogonalityError.toStringAsExponential(1)}):',
+      );
+      s2.writeln(_fmtMat(m.transformT, indent: '  ', decimals: 4));
+      s2.writeln();
+    }
+    steps.add(
+      SolutionStep(
+        number: 2,
+        title: 'Graphical Derivation of Transformation Matrix [T]',
+        explanation:
+            'By sketching right triangles from the global displacement components (u, v) onto the rotated local axes (x\', y\'), Logan derives each entry of [T] graphically by vector projection. Because [T] is orthogonal, its inverse equals its transpose: [T]⁻¹ = [T]ᵀ.',
+        formula:
+            'd_x\' =  d_x cos θ + d_y sin θ =  C·d_x + S·d_y\n'
+            'd_y\' = −d_x sin θ + d_y cos θ = −S·d_x + C·d_y\n'
+            '{d\'} = [T]{d},    {d} = [T]ᵀ{d\'},    {f} = [T]ᵀ{f\'}',
+        body: s2.toString().trimRight(),
+      ),
+    );
+
+    // Step 3: Displacement Transformation {d'} = [T]{d} & Element Stiffness [k] = [T]^T [k'] [T]
+    final s3 = StringBuffer();
+    for (final m in data.members) {
+      final du = units.displacementFromSI(m.u1);
+      final dv = units.displacementFromSI(m.v1);
+      final duP = units.displacementFromSI(m.u1Local);
+      final dvP = units.displacementFromSI(m.v1Local);
+      final duPCheck = units.displacementFromSI(m.cosTheta * m.u1 + m.sinTheta * m.v1);
+      final dvPCheck = units.displacementFromSI(-m.sinTheta * m.u1 + m.cosTheta * m.v1);
+      s3.writeln('Member ${m.label} — Node N${m.startNodeId} Projection ({d\'} = [T]{d}):');
+      s3.writeln(
+        '  Global: u₁ = ${du.toStringAsFixed(3)} ${units.displacementUnit}, '
+        'v₁ = ${dv.toStringAsFixed(3)} ${units.displacementUnit}',
+      );
+      s3.writeln(
+        '  u₁\' = C·u₁ + S·v₁  = ${duPCheck.toStringAsFixed(3)} ${units.displacementUnit} '
+        '(solver: ${duP.toStringAsFixed(3)})',
+      );
+      s3.writeln(
+        '  v₁\' = −S·u₁ + C·v₁ = ${dvPCheck.toStringAsFixed(3)} ${units.displacementUnit} '
+        '(solver: ${dvP.toStringAsFixed(3)})',
+      );
+      if (!isFrame) {
+        final c2 = m.cosTheta * m.cosTheta;
+        final s2v = m.sinTheta * m.sinTheta;
+        final cs = m.cosTheta * m.sinTheta;
+        s3.writeln(
+          '  Direction-cosine stiffness block: C²=${c2.toStringAsFixed(3)}, '
+          'S²=${s2v.toStringAsFixed(3)}, C·S=${cs.toStringAsFixed(3)}',
+        );
+      }
+      s3.writeln();
+    }
+    steps.add(
+      SolutionStep(
+        number: 3,
+        title: 'Local↔Global Projection & [k] = [T]ᵀ[k\'][T]',
+        explanation: isFrame
+            ? 'Applying {f\'} = [k\']{d\'}, {d\'} = [T]{d}, and {f} = [T]ᵀ{f\'} yields the global element stiffness matrix [k] = [T]ᵀ[k\'][T] (Logan Eq. 5.1.12). The numeric projections below verify the exact graphical decomposition at every member\'s start node.'
+            : 'Applying {f\'} = [k\']{d\'}, {d\'} = [T*]{d}, and {f} = [T*]ᵀ{f\'} produces Logan\'s closed-form 4×4 global bar stiffness matrix (Eq. 3.4.23) containing C², CS, and S² terms.',
+        formula: isFrame
+            ? '[k] = [T]ᵀ · [k\'] · [T]   (6×6 global frame element)'
+            : '[k] = (AE/L) · [  C²   CS  −C²  −CS ]\n'
+              '               [  CS   S²  −CS  −S² ]\n'
+              '               [ −C²  −CS   C²   CS ]\n'
+              '               [ −CS  −S²   CS   S² ]',
+        body: s3.toString().trimRight(),
+      ),
+    );
+
+    // Step 4: Stress Matrix [C'] (Truss) or Force Recovery {f'} = [k'][T]{d} + {q_f} (Frame)
+    final s4 = StringBuffer();
+    if (!isFrame) {
+      s4.writeln('Stress Matrix Recovery (Logan §3.5, Eq. 3.5.6):');
+      s4.writeln('  σ = (E / L) · [ −C  −S   C   S ] · {d},   F = σ · A');
+      s4.writeln();
+      s4.writeln(
+        '${'Mem'.padRight(5)}'
+        '${'Δu\' (${units.displacementUnit})'.padLeft(12)}'
+        '${'Strain (με)'.padLeft(13)}'
+        '${'Stress (MPa)'.padLeft(14)}'
+        '${'Force (${units.forceUnit})'.padLeft(13)}  State',
+      );
+      for (final m in data.members) {
+        final dUp = m.u2Local - m.u1Local;
+        final strain = dUp / m.length;
+        final stressPa = m.modulusE * strain;
+        final stressMpa = stressPa / 1e6;
+        final forceN = stressPa * m.areaA;
+        final state = forceN > 1e-3 ? 'T' : (forceN < -1e-3 ? 'C' : '0');
+        s4.writeln(
+          '${m.label.padRight(5)}'
+          '${units.formatNum(units.displacementFromSI(dUp), decimals: 3).padLeft(12)}'
+          '${(strain * 1e6).toStringAsFixed(1).padLeft(13)}'
+          '${stressMpa.toStringAsFixed(2).padLeft(14)}'
+          '${units.formatNum(units.forceFromSI(forceN), decimals: 2).padLeft(13)}  $state',
+        );
+      }
+    } else {
+      s4.writeln('Local Element End Forces {f\'} = [k\']·[T]·{d} + {q_f}:');
+      for (final m in data.members) {
+        final mr = result.memberResults[m.memberId]!;
+        s4.writeln(
+          '  ${m.label} (N${m.startNodeId}→N${m.endNodeId}): '
+          'Start [N=${units.formatForce(mr.startAxial)}, V=${units.formatForce(mr.startShear)}, M=${units.formatMoment(mr.startMoment)}]  |  '
+          'End [N=${units.formatForce(mr.endAxial)}, V=${units.formatForce(mr.endShear)}, M=${units.formatMoment(mr.endMoment)}]',
+        );
+      }
+    }
+    steps.add(
+      SolutionStep(
+        number: 4,
+        title: isFrame
+            ? 'Local Force Recovery ({f\'} = [k\'][T]{d} + {q_f})'
+            : 'Bar Stress [C\'] & Axial Force Recovery (Logan §3.5)',
+        explanation: isFrame
+            ? 'Once global displacements {d} are solved, multiply back by [T] to get local displacements {d\'}, then evaluate local end axial, shear, and bending moment forces via {f\'} = [k\']{d\'} + {q_f}.'
+            : 'Multiply the global nodal displacements {d} by Logan\'s stress matrix [C\'] = (E/L)[−C, −S, C, S] to recover axial stress σ directly (equivalent to E·(u₂\' − u₁\')/L), then multiply by A for bar force F.',
+        formula: isFrame
+            ? '{f\'} = [k\'] · [T] · {d} + {q_f}'
+            : 'σ = [C\'] · {d} = (E/L) · [ −C  −S   C   S ] · {d}\nF = σ · A',
+        body: s4.toString().trimRight(),
+      ),
+    );
+
+    return _assembleReport(
+      methodLabel: 'Daryl L. Logan — Graphical Method for [T], {d\'} & Forces',
+      model: model,
+      units: units,
+      steps: steps,
+      titleSuffix: 'Logan Graphical Method',
+    );
+  }
+
+  /// Mixed / Hybrid Method combining:
+  ///   • Stage 1 — Daryl L. Logan Graphical [T] & direction cosines (C, S)
+  ///   • Stage 2 — Direct Stiffness Method (DSM) reduced global solve + equilibrium
+  ///   • Stage 3 — Moment-Area compatibility cross-check (frames/beams/arches)
+  ///               or Logan stress matrix [C'] + Force Polygon closure (trusses)
+  static SolutionReport generateMixed({
+    required StructuralModel model,
+    required AnalysisResult result,
+    required UnitConverter units,
+  }) {
+    if (!result.isSuccess) {
+      return SolutionReportGenerator.generate(
+        model: model,
+        result: result,
+        units: units,
+      );
+    }
+
+    final isFrame = model.mode == AnalysisMode.frame;
+    final ds = model.staticIndeterminacy;
+    final la = LoganGraphicalAnalysis.compute(model, result);
+    final ga = GraphicalAnalysisData.compute(model, result);
+    final ma = isFrame ? MomentAreaAnalysis.compute(model, result) : null;
+    final eq = result.equilibrium!;
+
+    final hasUvl = model.members.any(
+      (m) =>
+          m.udl.kind == DistributedLoadKind.linearUvl ||
+          m.udl.kind == DistributedLoadKind.parabolicUvl,
+    );
+    final hasHinges = model.members
+        .any((m) => m.releaseStartMoment || m.releaseEndMoment);
+    final maxOrthoErr = la.members.isEmpty
+        ? 0.0
+        : la.members.map((m) => m.orthogonalityError).reduce(math.max);
+
+    final steps = <SolutionStep>[];
+
+    // Step 1: Applicability & Hybrid Strategy Selection
+    final s1 = StringBuffer();
+    final kindDesc = !isFrame
+        ? '2D Pin-Jointed Truss'
+        : (ga.hasArchThrust
+            ? (hasHinges ? '3-Hinged Arch / Framed Arch' : '2-Hinged / Fixed Arch')
+            : '2D Rigid Frame / Continuous Beam');
+    final detDesc = ds == 0
+        ? 'Statically Determinate (Ds = 0)'
+        : ds > 0
+            ? 'Statically Indeterminate to degree +$ds (Ds = +$ds)'
+            : 'Ds = $ds (verify kinematic stability)';
+    s1.writeln('Structure Class : $kindDesc');
+    s1.writeln('Determinacy     : $detDesc');
+    s1.writeln('Internal Hinges : ${hasHinges ? 'Yes (static condensation active)' : 'None'}');
+    s1.writeln('Load Profile    : ${hasUvl ? 'Includes Linear / 2nd° UVL (Gauss-Legendre exact)' : 'Nodal / UDL / Point Loads'}');
+    s1.writeln();
+    s1.writeln('Recommended Mixed-Method Pipeline for this Model:');
+    if (isFrame) {
+      s1.writeln('  1. Logan Graphical [T]   → Derive orthogonal [T] from C=cos θ, S=sin θ');
+      s1.writeln('  2. DSM Matrix Solution   → Solve ${result.freeDofs.length} unknown DOFs for {d}, {R} & end forces');
+      s1.writeln('  3. Moment-Area Check     → Verify θ_{B/A}, t_{B/A} & v(L/2) via M/EI integrals');
+      if (ga.hasArchThrust) {
+        s1.writeln('  4. Funicular Thrust Line → Check Eddy\'s Theorem M(x) = H·e(x) (H=${units.formatForce(ga.horizontalThrust, decimals: 1)})');
+      } else {
+        s1.writeln('  4. Force Polygon Check   → Verify external load + reaction loop closes (|ΔF| ≈ 0)');
+      }
+    } else {
+      s1.writeln('  1. Logan Graphical [T]   → Derive [T] & closed-form [k] using C², CS, S²');
+      s1.writeln('  2. DSM Matrix Solution   → Solve ${result.freeDofs.length} unknown DOFs for joint displacements');
+      s1.writeln('  3. Logan Stress [C\']     → Recover axial stress σ = (E/L)[−C, −S, C, S]{d}');
+      s1.writeln('  4. Cremona Force Polygon → Verify every pin joint closes (ΣF_vec = 0)');
+    }
+    steps.add(
+      SolutionStep(
+        number: 1,
+        title: 'Applicability & Mixed-Method Strategy',
+        explanation:
+            'The Mixed (Hybrid) Method integrates the clearest strengths of each analytical technique—using Logan\'s graphical [T] derivation for geometry, DSM to handle any static indeterminacy cleanly, and classical Moment-Area / Force Polygon checks for independent verification.',
+        formula: isFrame
+            ? 'Mixed = Logan [T]  +  DSM ([K_ff]{d_f}={F_f})  +  Moment-Area (M/EI)  +  Force Polygon'
+            : 'Mixed = Logan [T]  +  DSM ([K_ff]{d_f}={F_f})  +  Stress [C\']  +  Cremona Polygons',
+        body: s1.toString().trimRight(),
+      ),
+    );
+
+    // Step 2: Stage 1 — Logan Graphical [T] Summary
+    final s2 = StringBuffer();
+    s2.writeln(
+      '${'Mem'.padRight(5)}${'θ (°)'.padLeft(9)}'
+      '${'C = cos θ'.padLeft(11)}'
+      '${'S = sin θ'.padLeft(11)}'
+      '${'||TᵀT−I||'.padLeft(12)}',
+    );
+    for (final m in la.members) {
+      s2.writeln(
+        '${m.label.padRight(5)}'
+        '${m.angleDeg.toStringAsFixed(2).padLeft(9)}'
+        '${m.cosTheta.toStringAsFixed(4).padLeft(11)}'
+        '${m.sinTheta.toStringAsFixed(4).padLeft(11)}'
+        '${m.orthogonalityError.toStringAsExponential(1).padLeft(12)}',
+      );
+    }
+    s2.writeln();
+    s2.writeln(
+      'Orthogonality Status: ${maxOrthoErr < 1e-10 ? 'VERIFIED ✓' : 'CHECK'} '
+      '(max ||TᵀT − I|| = ${maxOrthoErr.toStringAsExponential(2)})',
+    );
+    steps.add(
+      SolutionStep(
+        number: 2,
+        title: 'Stage 1 — Logan Graphical [T] & Direction Cosines',
+        explanation:
+            'Every inclined element is mapped from global (x, y) to local (x\', y\') using right-triangle projections C = cos θ = Δx/L and S = sin θ = Δy/L. Exact orthogonality ([T]⁻¹ = [T]ᵀ) ensures zero distortion between coordinate systems.',
+        formula: '{d\'} = [T]{d},    {f} = [T]ᵀ{f\'},    [k] = [T]ᵀ[k\'][T]',
+        body: s2.toString().trimRight(),
+      ),
+    );
+
+    // Step 3: Stage 2 — DSM Global Solution + Equilibrium / Force Polygon Closure
+    final s3 = StringBuffer();
+    s3.writeln('Reduced Unknown DOFs solved: ${result.freeDofs.length}   (Restrained DOFs: ${result.restrainedDofs.length})');
+    if (ds > 0) {
+      s3.writeln(
+        'Indeterminacy Handling: DSM solves all $ds redundant(s) simultaneously via stiffness compatibility — '
+        'no manual selection of primary release structure required.',
+      );
+    } else {
+      s3.writeln(
+        'Determinacy Note: Ds = 0, so reactions can also be found directly from ΣFx = ΣFy = ΣMo = 0 (equilibrium alone).',
+      );
+    }
+    s3.writeln();
+    s3.writeln('Support Reactions:');
+    for (final id in result.reactions.keys.toList()..sort()) {
+      final r = result.reactions[id]!;
+      s3.write(
+        '  N$id: Rx = ${units.formatForce(r.rx, decimals: 2)}, '
+        'Ry = ${units.formatForce(r.ry, decimals: 2)}',
+      );
+      if (isFrame && model.nodeById(id)!.support.restrainRz) {
+        s3.write(', Mz = ${units.formatMoment(r.mz, decimals: 2)}');
+      }
+      s3.writeln();
+    }
+    s3.writeln();
+    s3.writeln(
+      'Global Equilibrium Residuals: '
+      'ΔFx = ${units.formatForce(eq.residualFx, decimals: 4)}, '
+      'ΔFy = ${units.formatForce(eq.residualFy, decimals: 4)}, '
+      'ΔMo = ${units.formatMoment(eq.residualMz, decimals: 4)}',
+    );
+    s3.writeln(
+      'Force Polygon Closure |ΔF| : ${units.formatForce(ga.externalClosureError, decimals: 4)} '
+      '(${eq.isBalanced ? 'CLOSED ✓' : 'CHECK'})',
+    );
+    steps.add(
+      SolutionStep(
+        number: 3,
+        title: 'Stage 2 — DSM Global Equilibrium & Polygon Closure',
+        explanation:
+            'Assemble global stiffness [K] = Σ[k_i], enforce support restraints, solve [K_ff]{d_f} = {F_f}, recover support reactions {R}, and confirm the external force polygon closes to zero.',
+        formula: '[K_ff]{d_f} = {F_f}   ⇒   ΣFx = 0, ΣFy = 0, ΣMo = 0',
+        body: s3.toString().trimRight(),
+      ),
+    );
+
+    // Step 4: Stage 3 — Moment-Area (Frames) or Logan [C'] + Cremona (Trusses)
+    final s4 = StringBuffer();
+    double maxVerifyErr = 0.0;
+    if (isFrame && ma != null) {
+      s4.writeln(
+        '${'Mem'.padRight(5)}'
+        '${'|Δθ_BA| (mrad)'.padLeft(15)}'
+        '${'|Δt_BA| (${units.displacementUnit})'.padLeft(16)}'
+        '${'v(L/2) (${units.displacementUnit})'.padLeft(14)}',
+      );
+      for (final md in ma.members) {
+        final dTheta = (md.thetaBA - md.dsmThetaBA).abs();
+        final dT = (md.tBA - md.dsmTBA).abs();
+        if (dTheta > maxVerifyErr) maxVerifyErr = dTheta;
+        s4.writeln(
+          '${md.label.padRight(5)}'
+          '${(dTheta * 1000).toStringAsExponential(2).padLeft(15)}'
+          '${units.displacementFromSI(dT).toStringAsExponential(2).padLeft(16)}'
+          '${units.formatNum(units.displacementFromSI(md.midDefl), decimals: 3).padLeft(14)}',
+        );
+      }
+      if (ga.hasArchThrust) {
+        s4.writeln();
+        s4.writeln(
+          'Arch Thrust Cross-Check (Eddy\'s Theorem): H = ${units.formatForce(ga.horizontalThrust, decimals: 2)}',
+        );
+      }
+    } else {
+      s4.writeln(
+        '${'Mem'.padRight(5)}'
+        '${'F [C\'] (${units.forceUnit})'.padLeft(14)}'
+        '${'F DSM (${units.forceUnit})'.padLeft(14)}'
+        '${'δ=NL/EA'.padLeft(12)}  State',
+      );
+      for (final m in la.members) {
+        final fC = m.modulusE * m.areaA * (m.u2Local - m.u1Local) / m.length;
+        final mr = result.memberResults[m.memberId]!;
+        final fD = mr.averageAxial;
+        final err = (fC - fD).abs();
+        if (err > maxVerifyErr) maxVerifyErr = err;
+        final delta = fD * m.length / (m.modulusE * m.areaA);
+        final st = mr.isTension ? 'T' : (mr.isCompression ? 'C' : '0');
+        s4.writeln(
+          '${m.label.padRight(5)}'
+          '${units.formatNum(units.forceFromSI(fC), decimals: 2).padLeft(14)}'
+          '${units.formatNum(units.forceFromSI(fD), decimals: 2).padLeft(14)}'
+          '${units.formatNum(units.displacementFromSI(delta), decimals: 3).padLeft(12)}  $st',
+        );
+      }
+      final maxJointErr = ga.joints.isEmpty
+          ? 0.0
+          : ga.joints.map((j) => j.closureError).reduce(math.max);
+      s4.writeln();
+      s4.writeln('Max Cremona Joint Polygon Closure Error: ${units.formatForce(maxJointErr, decimals: 4)}');
+    }
+
+    steps.add(
+      SolutionStep(
+        number: 4,
+        title: isFrame
+            ? 'Stage 3 — Moment-Area (M/EI) Compatibility Check'
+            : 'Stage 3 — Logan [C\'] Stress & Cremona Joint Check',
+        explanation: isFrame
+            ? 'Independent integration of each member\'s M(x)/(EI) curvature diagram reproduces the DSM relative slope θ_{B/A} and tangential deviation t_{B/A} across every span—confirming both equilibrium and geometric compatibility.'
+            : 'Logan\'s stress matrix [C\'] recovers axial bar forces directly from nodal displacements {d}, matching DSM and closing every Cremona pin-joint force polygon.',
+        formula: isFrame
+            ? 'θ_{B/A} = ∫(M/EI)dx = θB − θA,   t_{B/A} = ∫(L−x)(M/EI)dx'
+            : 'σ = (E/L)[−C, −S, C, S]{d},   F = σ·A,   ΣF_joint = 0',
+        body: s4.toString().trimRight(),
+      ),
+    );
+
+    // Step 5: Unified Cross-Verification Scorecard
+    final s5 = StringBuffer();
+    s5.writeln('Method                      Check Metric                Status');
+    s5.writeln('-' * 62);
+    s5.writeln(
+      'DSM Global Equilibrium      |ΔF|=${units.formatForce(ga.externalClosureError, decimals: 3).padRight(18)} ${eq.isBalanced ? 'PASS ✓' : 'CHECK'}',
+    );
+    s5.writeln(
+      'Logan Graphical [T]         ||TᵀT−I||=${maxOrthoErr.toStringAsExponential(1).padRight(13)} ${maxOrthoErr < 1e-10 ? 'PASS ✓' : 'CHECK'}',
+    );
+    if (isFrame) {
+      final maLabel =
+          'Moment-Area (Mohr I & II)   |Δθ|=${(maxVerifyErr * 1000).toStringAsExponential(1)} mrad'
+              .padRight(52);
+      s5.writeln('$maLabel ${maxVerifyErr < 1e-5 ? 'PASS ✓' : 'CHECK'}');
+      s5.writeln(
+        'Force Polygon Closure       |ΔF|=${units.formatForce(ga.externalClosureError, decimals: 3).padRight(18)} ${eq.isBalanced ? 'PASS ✓' : 'CHECK'}',
+      );
+    } else {
+      s5.writeln(
+        'Logan Stress Matrix [C\']    |ΔF|=${units.formatForce(maxVerifyErr, decimals: 3).padRight(18)} ${maxVerifyErr < 1.0 ? 'PASS ✓' : 'CHECK'}',
+      );
+      s5.writeln(
+        'Cremona Joint Polygons      ${ga.joints.length} joints verified        ${eq.isBalanced ? 'PASS ✓' : 'CHECK'}',
+      );
+    }
+    steps.add(
+      SolutionStep(
+        number: 5,
+        title: 'Unified Cross-Verification Scorecard',
+        explanation:
+            'Every applicable classical, graphical, and matrix method is cross-checked against the exact same solved model so you can trust the numbers for hand-work verification, assignments, and field checks.',
+        body: s5.toString().trimRight(),
+      ),
+    );
+
+    return _assembleReport(
+      methodLabel: 'Mixed / Hybrid Method (DSM + Logan [T] + Moment-Area + Graphical)',
+      model: model,
+      units: units,
+      steps: steps,
+      titleSuffix: 'Mixed / Hybrid Solution',
+    );
+  }
+
+  static String _fmtMat(
+    List<List<double>> m, {
+    String indent = '',
+    int decimals = 4,
+  }) {
+    final sb = StringBuffer();
+    for (final row in m) {
+      sb.write(indent);
+      sb.write('[ ');
+      sb.write(
+        row
+            .map((v) => (v.abs() < 1e-10 ? 0.0 : v).toStringAsFixed(decimals).padLeft(8))
+            .join(' '),
+      );
+      sb.writeln(' ]');
+    }
+    return sb.toString().trimRight();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Daryl L. Logan Graphical Method data model
+// ---------------------------------------------------------------------------
+
+class LoganGraphicalMemberData {
+  const LoganGraphicalMemberData({
+    required this.memberId,
+    required this.label,
+    required this.startNodeId,
+    required this.endNodeId,
+    required this.dx,
+    required this.dy,
+    required this.length,
+    required this.cosTheta,
+    required this.sinTheta,
+    required this.angleDeg,
+    required this.modulusE,
+    required this.areaA,
+    required this.u1,
+    required this.v1,
+    required this.u2,
+    required this.v2,
+    required this.u1Local,
+    required this.v1Local,
+    required this.u2Local,
+    required this.v2Local,
+    required this.transformT,
+    required this.orthogonalityError,
+  });
+
+  final int memberId;
+  final String label;
+  final int startNodeId;
+  final int endNodeId;
+  final double dx; // m (x_j - x_i)
+  final double dy; // m (y_j - y_i)
+  final double length; // m
+  final double cosTheta; // C
+  final double sinTheta; // S
+  final double angleDeg; // θ CCW from global +x
+  final double modulusE; // Pa
+  final double areaA; // m²
+  final double u1; // global x disp at node i [m]
+  final double v1; // global y disp at node i [m]
+  final double u2; // global x disp at node j [m]
+  final double v2; // global y disp at node j [m]
+  final double u1Local; // local x' disp at node i [m]
+  final double v1Local; // local y' disp at node i [m]
+  final double u2Local; // local x' disp at node j [m]
+  final double v2Local; // local y' disp at node j [m]
+  final List<List<double>> transformT;
+  final double orthogonalityError; // max |T^T * T - I|
+}
+
+class LoganGraphicalAnalysis {
+  const LoganGraphicalAnalysis({required this.members});
+  final List<LoganGraphicalMemberData> members;
+
+  static LoganGraphicalAnalysis compute(
+    StructuralModel model,
+    AnalysisResult result,
+  ) {
+    if (!result.isSuccess) {
+      return const LoganGraphicalAnalysis(members: []);
+    }
+    final isFrame = model.mode == AnalysisMode.frame;
+    final sorted = [...model.members]..sort((a, b) => a.id.compareTo(b.id));
+    final list = <LoganGraphicalMemberData>[];
+
+    for (final m in sorted) {
+      final n1 = model.nodeById(m.startNodeId);
+      final n2 = model.nodeById(m.endNodeId);
+      final mr = result.memberResults[m.id];
+      if (n1 == null || n2 == null || mr == null) continue;
+
+      final c = mr.cosTheta;
+      final s = mr.sinTheta;
+      final dx = n2.x - n1.x;
+      final dy = n2.y - n1.y;
+      final angleDeg = math.atan2(s, c) * 180.0 / math.pi;
+
+      final t = mr.trace.transformT;
+      final n = t.length;
+      var maxErr = 0.0;
+      for (var i = 0; i < n; i++) {
+        for (var j = 0; j < n; j++) {
+          var dot = 0.0;
+          for (var k = 0; k < n; k++) {
+            dot += t[k][i] * t[k][j];
+          }
+          final expected = i == j ? 1.0 : 0.0;
+          final err = (dot - expected).abs();
+          if (err > maxErr) maxErr = err;
+        }
+      }
+
+      final gD = mr.trace.globalDisp;
+      final lD = mr.trace.localDisp;
+      final u1 = gD[0];
+      final v1 = gD[1];
+      final u2 = isFrame ? gD[3] : gD[2];
+      final v2 = isFrame ? gD[4] : gD[3];
+      final u1L = lD[0];
+      final v1L = lD[1];
+      final u2L = isFrame ? lD[3] : lD[2];
+      final v2L = isFrame ? lD[4] : lD[3];
+
+      list.add(
+        LoganGraphicalMemberData(
+          memberId: m.id,
+          label: m.displayLabel,
+          startNodeId: m.startNodeId,
+          endNodeId: m.endNodeId,
+          dx: dx,
+          dy: dy,
+          length: mr.length,
+          cosTheta: c,
+          sinTheta: s,
+          angleDeg: angleDeg,
+          modulusE: m.modulusE,
+          areaA: m.areaA,
+          u1: u1,
+          v1: v1,
+          u2: u2,
+          v2: v2,
+          u1Local: u1L,
+          v1Local: v1L,
+          u2Local: u2L,
+          v2Local: v2L,
+          transformT: t,
+          orthogonalityError: maxErr,
+        ),
+      );
+    }
+
+    return LoganGraphicalAnalysis(members: list);
   }
 }

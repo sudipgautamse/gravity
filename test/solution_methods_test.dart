@@ -141,7 +141,48 @@ void main() {
       expect(report.fullText, contains('Eddy\'s Theorem'));
     });
 
-    testWidgets('SolutionSheet switches smoothly between DSM, Moment-Area, and Graphical', (tester) async {
+    test('Logan Graphical Method verifies C²+S²=1, [T]^T[T]=[I], {d\'}=[T]{d}, and [C\'] stress', () {
+      const model = StructuralModel(
+        name: 'Logan Triangle Truss',
+        mode: AnalysisMode.truss,
+        nodes: [
+          StructuralNode(id: 1, x: 0, y: 0, support: SupportType.pinned),
+          StructuralNode(id: 2, x: 4, y: 0, support: SupportType.rollerX),
+          StructuralNode(id: 3, x: 2, y: 2, fy: -20000),
+        ],
+        members: [
+          StructuralMember(id: 1, startNodeId: 1, endNodeId: 2),
+          StructuralMember(id: 2, startNodeId: 1, endNodeId: 3),
+          StructuralMember(id: 3, startNodeId: 3, endNodeId: 2),
+        ],
+      );
+
+      final res = DsmSolver.solve(model);
+      final la = LoganGraphicalAnalysis.compute(model, res);
+      expect(la.members.length, 3);
+
+      for (final m in la.members) {
+        expect(m.cosTheta * m.cosTheta + m.sinTheta * m.sinTheta, closeTo(1.0, 1e-12));
+        expect(m.orthogonalityError, lessThan(1e-12));
+        expect(m.u1Local, closeTo(m.cosTheta * m.u1 + m.sinTheta * m.v1, 1e-12));
+        expect(m.v1Local, closeTo(-m.sinTheta * m.u1 + m.cosTheta * m.v1, 1e-12));
+        // Logan stress equation: σ = (E/L) * (u2' - u1'), F = σ * A
+        final forceFromStress = m.modulusE * m.areaA * (m.u2Local - m.u1Local) / m.length;
+        expect(forceFromStress, closeTo(res.memberResults[m.memberId]!.averageAxial, 1e-2));
+      }
+
+      final report = SolutionReportMethods.generateLoganGraphical(
+        model: model,
+        result: res,
+        units: const UnitConverter(UnitSystem.si),
+      );
+      expect(report.steps.length, 4);
+      expect(report.fullText, contains('Daryl L. Logan'));
+      expect(report.fullText, contains('Logan Eq. 3.3.13'));
+      expect(report.fullText, contains('[C\']'));
+    });
+
+    testWidgets('SolutionSheet switches smoothly between DSM, Moment-Area, and Graphical (Logan & Force Polygon)', (tester) async {
       final model = StructuralPresets.portalFrame();
       final res = DsmSolver.solve(model);
 
@@ -165,8 +206,31 @@ void main() {
 
       await tester.tap(find.text('Graphical'));
       await tester.pumpAndSettle();
-      expect(find.text('Force Polygon & Cremona · SI Metric'), findsOneWidget);
+      expect(find.text('Logan Graphical Method ([T] & Forces) · SI Metric'), findsOneWidget);
+      expect(find.textContaining('Logan Graphical Axes & Vector Projection'), findsOneWidget);
+
+      await tester.tap(find.text('Force Polygon'));
+      await tester.pumpAndSettle();
       expect(find.textContaining('External Force Polygon'), findsWidgets);
+
+      await tester.tap(find.text('Mixed'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mixed / Hybrid Method · SI Metric'), findsOneWidget);
+      expect(find.text('Mixed Method Cross-Verification'), findsOneWidget);
+    });
+
+    test('Mixed / Hybrid method generates 5-step verified report for all built-in presets', () {
+      for (final preset in StructuralPresets.all()) {
+        final res = DsmSolver.solve(preset);
+        final report = SolutionReportMethods.generateMixed(
+          model: preset,
+          result: res,
+          units: const UnitConverter(UnitSystem.si),
+        );
+        expect(report.steps.length, 5);
+        expect(report.fullText, contains('Unified Cross-Verification Scorecard'));
+        expect(report.fullText, contains('PASS ✓'));
+      }
     });
   });
 }

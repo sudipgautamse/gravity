@@ -124,7 +124,7 @@ class ResultsSheet extends StatelessWidget {
                                   ),
                                 ),
                                 Text(
-                                  'DSM, Moment-Area & Graphical methods · copyable text',
+                                  'DSM, Moment-Area, Logan Graphical & Mixed',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: Color(0xE6FFFFFF),
