@@ -640,14 +640,46 @@ class EarthDamResult {
 // 4. Concrete Arch Dam (Cylinder Theory — Constant then Linear Thickness)
 // ===========================================================================
 
+enum ArchDamProfileType {
+  singleCurvature('Single Arch', 'Single-Curvature Arch Dam'),
+  doubleCurvature('Double Arch', 'Double-Curvature Gravity-Arch (Dome)');
+
+  const ArchDamProfileType(this.shortLabel, this.label);
+  final String shortLabel;
+  final String label;
+}
+
+class ArchVerticalStation {
+  const ArchVerticalStation({
+    required this.z, // elevation above base (0..H)
+    required this.xUpstream, // extrados x offset (+ downstream, - upstream)
+    required this.xCenter, // centerline x offset
+    required this.xDownstream, // intrados x offset
+    required this.thickness, // crown thickness t(z)
+    required this.abutmentThickness, // thickened thickness at abutment
+  });
+
+  final double z;
+  final double xUpstream;
+  final double xCenter;
+  final double xDownstream;
+  final double thickness;
+  final double abutmentThickness;
+}
+
 class ArchDamInput {
   const ArchDamInput({
+    this.profileType = ArchDamProfileType.doubleCurvature,
     this.height = 45.0,
     this.crestChord = 80.0, // canyon width at crest (m)
     this.centralAngleDeg = 120.0, // 2θc (deg), optimal ~110°-135°
-    this.crestThick = 3.0,
-    this.constTopHeight = 12.0, // constant thickness top zone
-    this.baseThick = 11.0,
+    this.crestThick = 3.0, // crown thickness at crest (m)
+    this.constTopHeight = 12.0, // constant thickness top zone (m)
+    this.constBottomHeight = 0.0, // constant thickness bottom zone (m)
+    this.baseThick = 11.0, // crown thickness at base (m)
+    this.abutmentThickFactor = 1.35, // non-uniform plan ratio t_abut / t_crown (>= 1.0)
+    this.verticalBulge = 5.5, // mid-height upstream arch rise f (m) for double curvature
+    this.crestOverhang = 3.5, // downstream crest lean e (m) for gravity-arch dome
     this.waterDepth = 42.0,
     this.concreteGamma = 24.0,
     this.concreteStrengthFc = 35.0, // MPa
@@ -657,12 +689,17 @@ class ArchDamInput {
     this.archShareFactor = 0.70, // fraction of water load taken by arch action
   });
 
+  final ArchDamProfileType profileType;
   final double height;
   final double crestChord;
   final double centralAngleDeg;
   final double crestThick;
   final double constTopHeight;
+  final double constBottomHeight;
   final double baseThick;
+  final double abutmentThickFactor;
+  final double verticalBulge;
+  final double crestOverhang;
   final double waterDepth;
   final double concreteGamma;
   final double concreteStrengthFc;
@@ -672,12 +709,17 @@ class ArchDamInput {
   final double archShareFactor;
 
   ArchDamInput copyWith({
+    ArchDamProfileType? profileType,
     double? height,
     double? crestChord,
     double? centralAngleDeg,
     double? crestThick,
     double? constTopHeight,
+    double? constBottomHeight,
     double? baseThick,
+    double? abutmentThickFactor,
+    double? verticalBulge,
+    double? crestOverhang,
     double? waterDepth,
     double? concreteGamma,
     double? concreteStrengthFc,
@@ -687,12 +729,17 @@ class ArchDamInput {
     double? archShareFactor,
   }) =>
       ArchDamInput(
+        profileType: profileType ?? this.profileType,
         height: height ?? this.height,
         crestChord: crestChord ?? this.crestChord,
         centralAngleDeg: centralAngleDeg ?? this.centralAngleDeg,
         crestThick: crestThick ?? this.crestThick,
         constTopHeight: constTopHeight ?? this.constTopHeight,
+        constBottomHeight: constBottomHeight ?? this.constBottomHeight,
         baseThick: baseThick ?? this.baseThick,
+        abutmentThickFactor: abutmentThickFactor ?? this.abutmentThickFactor,
+        verticalBulge: verticalBulge ?? this.verticalBulge,
+        crestOverhang: crestOverhang ?? this.crestOverhang,
         waterDepth: waterDepth ?? this.waterDepth,
         concreteGamma: concreteGamma ?? this.concreteGamma,
         concreteStrengthFc: concreteStrengthFc ?? this.concreteStrengthFc,
@@ -707,31 +754,45 @@ class ArchDamResult {
   const ArchDamResult({
     required this.extradosRadius, // Ru (m)
     required this.intradosBaseRadius, // Rd (m)
+    required this.verticalRadius, // Rv (m, double.infinity for single curvature)
     required this.baseHydroPressure, // p (kPa)
     required this.seismicDynamicPressure, // p_hd (kPa)
     required this.totalBasePressure, // kPa (arch share)
-    required this.thinHoopStressMpa, // MPa
-    required this.thickHoopStressMpa, // Lamé max compression (MPa)
+    required this.thinHoopStressMpa, // MPa (crown)
+    required this.thickHoopStressMpa, // Lamé max compression at crown intrados (MPa)
+    required this.verticalArchStressMpa, // meridional dome compression (MPa)
+    required this.abutmentStressMpa, // reduced stress at thickened abutment (MPa)
+    required this.cantileverHeelStressMpa, // U/S vertical cantilever base stress (+ comp)
+    required this.cantileverToeStressMpa, // D/S vertical cantilever base stress (+ comp)
+    required this.baseAbutmentThick, // t_base * abutmentThickFactor (m)
     required this.allowableStressMpa, // ~0.35 * f'c
     required this.requiredMinThick, // m (thin cylinder check)
     required this.abutmentThrustPerMeter, // kN/m vertical height at base
     required this.stressOk,
     required this.arcLengthCrest, // m
+    required this.verticalProfile,
     required this.reportText,
   });
 
   final double extradosRadius;
   final double intradosBaseRadius;
+  final double verticalRadius;
   final double baseHydroPressure;
   final double seismicDynamicPressure;
   final double totalBasePressure;
   final double thinHoopStressMpa;
   final double thickHoopStressMpa;
+  final double verticalArchStressMpa;
+  final double abutmentStressMpa;
+  final double cantileverHeelStressMpa;
+  final double cantileverToeStressMpa;
+  final double baseAbutmentThick;
   final double allowableStressMpa;
   final double requiredMinThick;
   final double abutmentThrustPerMeter;
   final bool stressOk;
   final double arcLengthCrest;
+  final List<ArchVerticalStation> verticalProfile;
   final String reportText;
 }
 
@@ -1666,57 +1727,156 @@ class WallDamSolver {
     final chord = math.max(inp.crestChord, 5.0);
     final angRad = _rad(inp.centralAngleDeg.clamp(40.0, 165.0));
     final halfAng = 0.5 * angRad;
-    final ru = chord / (2.0 * math.sin(halfAng)); // extrados radius
-    final tBase = math.max(inp.baseThick, 0.5);
+    final ru = chord / (2.0 * math.sin(halfAng)); // extrados radius (horizontal)
+    final tCrest = math.max(inp.crestThick, 0.5);
+    final tBase = math.max(inp.baseThick, tCrest);
+    final hTopConst = inp.constTopHeight.clamp(0.0, h);
+    final hBotConst = inp.constBottomHeight.clamp(0.0, math.max(h - hTopConst, 0.0));
+    final hVar = math.max(h - hTopConst - hBotConst, 0.0);
+    final abutFactor = inp.abutmentThickFactor.clamp(1.0, 2.5);
+    final tBaseAbut = tBase * abutFactor;
     final rd = math.max(ru - tBase, 0.5);
     final arcLen = ru * angRad;
 
+    final isDouble = inp.profileType == ArchDamProfileType.doubleCurvature;
+    final bulge = isDouble ? math.max(inp.verticalBulge, 0.0) : 0.0;
+    final lean = isDouble ? inp.crestOverhang : 0.0;
+    final rv = (isDouble && bulge > 0.05)
+        ? (h * h + 4.0 * bulge * bulge) / (8.0 * bulge)
+        : double.infinity;
+
+    // Generate 13 vertical crown cantilever stations (z = 0 at base to z = H at crest)
+    final profile = <ArchVerticalStation>[];
+    var concArea = 0.0;
+    var concMomentAboutBaseMid = 0.0;
+    const nSeg = 12;
+    final dz = h / nSeg;
+    double thickAt(double z) {
+      if (z <= hBotConst) return tBase;
+      if (z >= h - hTopConst) return tCrest;
+      if (hVar <= 1e-6) return tBase;
+      final frac = (z - hBotConst) / hVar; // 0 at bottom taper -> 1 at top taper
+      // Smooth non-uniform parabolic flare toward base for arch dams
+      return tBase - (tBase - tCrest) * (isDouble ? math.pow(frac, 0.80).toDouble() : frac);
+    }
+
+    for (var i = 0; i <= nSeg; i++) {
+      final z = i * dz;
+      final u = z / h;
+      final t = thickAt(z);
+      final xc = isDouble
+          ? 0.5 * tBase + lean * u - 4.0 * bulge * u * (1.0 - u)
+          : 0.5 * t;
+      final xUs = xc - 0.5 * t;
+      final xDs = xc + 0.5 * t;
+      profile.add(
+        ArchVerticalStation(
+          z: z,
+          xUpstream: xUs,
+          xCenter: xc,
+          xDownstream: xDs,
+          thickness: t,
+          abutmentThickness: t * abutFactor,
+        ),
+      );
+      if (i > 0) {
+        final prev = profile[i - 1];
+        final sliceArea = 0.5 * (prev.thickness + t) * dz;
+        final sliceXc = 0.5 * (prev.xCenter + xc);
+        concArea += sliceArea;
+        concMomentAboutBaseMid += sliceArea * (sliceXc - 0.5 * tBase);
+      }
+    }
+
     final hw = inp.waterDepth.clamp(0.1, h);
     final pHydro = _gammaW * hw; // kPa at base
-    final pSeis = (inp.includeSeismic && inp.includeDynamicHydro)
-        ? (0.875 * inp.kh.clamp(0.0, 0.45) * _gammaW * hw) // Westergaard base intensity
+    // Slight Zanger inclination factor for curved upstream face
+    final slopeAngleMid = (isDouble && bulge > 0.05)
+        ? _deg(math.atan((2.0 * bulge) / math.max(h, 1.0)))
         : 0.0;
-    final pArch = (pHydro + pSeis) * inp.archShareFactor.clamp(0.1, 1.0);
+    final cmFactor = (1.0 - slopeAngleMid / 90.0).clamp(0.55, 1.0);
+    final pSeis = (inp.includeSeismic && inp.includeDynamicHydro)
+        ? (0.875 * cmFactor * inp.kh.clamp(0.0, 0.45) * _gammaW * hw)
+        : 0.0;
+    final pTotal = pHydro + pSeis;
+    final archShare = inp.archShareFactor.clamp(0.1, 1.0);
 
-    // Thin cylinder hoop stress (kPa -> MPa)
+    // Double-curvature dome share between horizontal arch (1/Ru) & vertical arch (1/Rv)
+    final curvH = 1.0 / math.max(ru, 1.0);
+    final curvV = rv.isFinite ? 1.0 / math.max(rv, 1.0) : 0.0;
+    final hDomeFrac = curvH / (curvH + curvV);
+    final pArch = pTotal * archShare * hDomeFrac;
+    final pVertArch = pTotal * archShare * (1.0 - hDomeFrac);
+
+    // Thin cylinder hoop stress at crown (kPa -> MPa)
     final sigmaThin = (pArch * ru) / (tBase * 1000.0);
-    // Thick cylinder (Lamé) max compressive hoop stress at intrados
+    // Thick cylinder (Lamé) max compressive hoop stress at crown intrados
     final sigmaThick = (pArch * (2.0 * ru * ru) / math.max(ru * ru - rd * rd, 1e-4)) / 1000.0;
+    // Vertical meridional arch stress (double curvature dome)
+    final sigmaVertArch = rv.isFinite ? (pVertArch * rv) / (tBase * 1000.0) : 0.0;
+    // Non-uniform abutment hoop stress (reduced by thickening factor t_abut / t_crown)
+    final sigmaAbut = (pArch * ru) / (tBaseAbut * 1000.0);
+
+    // Vertical crown cantilever gravity-arch base stress check
+    final cantShare = 1.0 - archShare;
+    final wSelf = concArea * inp.concreteGamma; // kN/m
+    final mWaterCant = cantShare * ((1.0 / 6.0) * _gammaW * hw * hw * hw +
+        0.42 * (pSeis * hw * 0.7) * hw);
+    final mOverhang = wSelf * (concArea > 1e-6 ? concMomentAboutBaseMid / concArea : 0.0);
+    final mNetBase = mWaterCant - mOverhang; // + pushes downstream (tension heel, comp toe)
+    final zSec = (tBase * tBase) / 6.0;
+    final sigmaAxial = wSelf / tBase;
+    final sigmaCantHeel = (sigmaAxial - mNetBase / zSec) / 1000.0; // MPa (+ comp)
+    final sigmaCantToe = (sigmaAxial + mNetBase / zSec) / 1000.0; // MPa (+ comp)
+
     final sigmaAllow = 0.35 * inp.concreteStrengthFc;
     final tReq = (pArch * ru) / math.max(sigmaAllow * 1000.0, 1.0);
     final thrust = pArch * ru; // kN/m vertical slice at base
 
     final sb = StringBuffer();
     sb.writeln('================================================================');
-    sb.writeln('GRAVITY — CONCRETE ARCH DAM (CYLINDER / LAMÉ THEORY)');
+    sb.writeln('GRAVITY — ${inp.profileType.label.toUpperCase()}');
     sb.writeln('================================================================');
     sb.writeln('H=${h.toStringAsFixed(1)}m, Chord Lc=${chord.toStringAsFixed(1)}m, 2θc=${inp.centralAngleDeg.toStringAsFixed(0)}°, Arc=${arcLen.toStringAsFixed(1)}m');
-    sb.writeln('Thickness: t_crest=${inp.crestThick.toStringAsFixed(2)}m (const ${inp.constTopHeight.toStringAsFixed(1)}m) → t_base=${tBase.toStringAsFixed(2)}m');
-    sb.writeln('Radii: Ru=${ru.toStringAsFixed(2)}m (extrados), Rd=${rd.toStringAsFixed(2)}m (intrados)');
+    sb.writeln('Vertical Crown: t_crest=${tCrest.toStringAsFixed(2)}m (const top ${hTopConst.toStringAsFixed(1)}m) → t_base=${tBase.toStringAsFixed(2)}m (const bot ${hBotConst.toStringAsFixed(1)}m)');
+    sb.writeln('Non-Uniform Plan: Abutment Factor = ${abutFactor.toStringAsFixed(2)}× (t_abut base = ${tBaseAbut.toStringAsFixed(2)} m)');
+    sb.writeln('Radii: Ru=${ru.toStringAsFixed(2)}m (horiz.), Rd=${rd.toStringAsFixed(2)}m, Rv=${rv.isFinite ? '${rv.toStringAsFixed(2)}m (f=${bulge.toStringAsFixed(1)}m, lean=${lean.toStringAsFixed(1)}m)' : '∞ (vertical)'}');
     sb.writeln();
-    sb.writeln('1. BASE HYDROSTATIC + SEISMIC PRESSURE (Arch Share ${(inp.archShareFactor * 100).round()}%)');
-    sb.writeln('   p_hydro = ${pHydro.toStringAsFixed(1)} kPa   |   p_Westergaard = ${pSeis.toStringAsFixed(1)} kPa');
-    sb.writeln('   p_arch  = ${pArch.toStringAsFixed(1)} kPa');
+    sb.writeln('1. BASE HYDROSTATIC + SEISMIC PRESSURE (Arch Share ${(archShare * 100).round()}%)');
+    sb.writeln('   p_hydro = ${pHydro.toStringAsFixed(1)} kPa   |   p_Westergaard = ${pSeis.toStringAsFixed(1)} kPa (Cm=${cmFactor.toStringAsFixed(2)})');
+    sb.writeln('   p_arch(horiz) = ${pArch.toStringAsFixed(1)} kPa   |   p_dome(vert) = ${pVertArch.toStringAsFixed(1)} kPa');
     sb.writeln();
-    sb.writeln('2. HOOP STRESS & ABUTMENT THRUST');
-    sb.writeln('   Thin-Cylinder σ_h  = ${sigmaThin.toStringAsFixed(2)} MPa');
-    sb.writeln('   Thick (Lamé) σ_max = ${sigmaThick.toStringAsFixed(2)} MPa  (allow ${sigmaAllow.toStringAsFixed(2)} MPa)  ${sigmaThick <= sigmaAllow ? 'PASS ✓' : 'EXCEEDS'}');
-    sb.writeln('   Min req. thickness = ${tReq.toStringAsFixed(2)} m   (provided ${tBase.toStringAsFixed(2)} m)');
-    sb.writeln('   Abutment Thrust T  = ${thrust.toStringAsFixed(0)} kN/m height');
+    sb.writeln('2. ARCH, DOME & NON-UNIFORM ABUTMENT STRESS');
+    sb.writeln('   Crown Thin σ_h       = ${sigmaThin.toStringAsFixed(2)} MPa');
+    sb.writeln('   Crown Lamé σ_max     = ${sigmaThick.toStringAsFixed(2)} MPa  (allow ${sigmaAllow.toStringAsFixed(2)} MPa)  ${sigmaThick <= sigmaAllow ? 'PASS ✓' : 'EXCEEDS'}');
+    sb.writeln('   Vertical Arch σ_v    = ${sigmaVertArch.toStringAsFixed(2)} MPa');
+    sb.writeln('   Abutment σ_abut      = ${sigmaAbut.toStringAsFixed(2)} MPa  (at t=${tBaseAbut.toStringAsFixed(2)} m)');
+    sb.writeln('   Min req. crown t     = ${tReq.toStringAsFixed(2)} m   (provided ${tBase.toStringAsFixed(2)} m)');
+    sb.writeln('   Abutment Thrust T    = ${thrust.toStringAsFixed(0)} kN/m height');
+    sb.writeln();
+    sb.writeln('3. CROWN CANTILEVER BASE CHECK (${((1 - archShare) * 100).round()}% Cantilever Share)');
+    sb.writeln('   σ_heel (U/S) = ${sigmaCantHeel.toStringAsFixed(2)} MPa   |   σ_toe (D/S) = ${sigmaCantToe.toStringAsFixed(2)} MPa');
 
     return ArchDamResult(
       extradosRadius: ru,
       intradosBaseRadius: rd,
+      verticalRadius: rv,
       baseHydroPressure: pHydro,
       seismicDynamicPressure: pSeis,
       totalBasePressure: pArch,
       thinHoopStressMpa: sigmaThin,
       thickHoopStressMpa: sigmaThick,
+      verticalArchStressMpa: sigmaVertArch,
+      abutmentStressMpa: sigmaAbut,
+      cantileverHeelStressMpa: sigmaCantHeel,
+      cantileverToeStressMpa: sigmaCantToe,
+      baseAbutmentThick: tBaseAbut,
       allowableStressMpa: sigmaAllow,
       requiredMinThick: tReq,
       abutmentThrustPerMeter: thrust,
       stressOk: sigmaThick <= sigmaAllow,
       arcLengthCrest: arcLen,
+      verticalProfile: profile,
       reportText: sb.toString().trimRight(),
     );
   }

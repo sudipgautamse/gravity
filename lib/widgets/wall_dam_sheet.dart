@@ -478,23 +478,76 @@ class _WallDamViewState extends State<WallDamView> {
   // 4. Concrete Arch Dam
   // -------------------------------------------------------------------------
   List<Widget> _buildArch(ArchDamResult res) {
+    final isDouble = _arch.profileType == ArchDamProfileType.doubleCurvature;
     return [
       _Card(
-        title: 'Concrete Arch Dam Plan & Stress Check',
+        title: 'Concrete Arch Dam Plan (Non-Uniform Ring)',
         trailing: 'Ru = ${res.extradosRadius.toStringAsFixed(1)} m',
         child: SizedBox(
-          height: 185,
+          height: 155,
           child: CustomPaint(painter: _ArchDamPainter(input: _arch, result: res)),
         ),
       ),
       const SizedBox(height: 10),
+      _Card(
+        title: isDouble
+            ? 'Vertical Profile (Double-Curvature Dome)'
+            : 'Vertical Profile (Crown Cantilever)',
+        trailing: res.verticalRadius.isFinite
+            ? 'Rv = ${res.verticalRadius.toStringAsFixed(1)} m'
+            : 'Rv = ∞ (Vertical)',
+        child: SizedBox(
+          height: 195,
+          child: CustomPaint(painter: _ArchVerticalPainter(input: _arch, result: res)),
+        ),
+      ),
+      const SizedBox(height: 10),
+      _CheckRow([
+        _StatusKpi('Crown σ_max', '${res.thickHoopStressMpa.toStringAsFixed(2)} MPa', res.stressOk),
+        _StatusKpi('Vert σ_v', '${res.verticalArchStressMpa.toStringAsFixed(2)} MPa', res.verticalArchStressMpa <= res.allowableStressMpa),
+        _StatusKpi('Abut σ', '${res.abutmentStressMpa.toStringAsFixed(2)} MPa', res.abutmentStressMpa <= res.allowableStressMpa),
+      ]),
+      const SizedBox(height: 8),
       _CheckRow([
         _StatusKpi('Thin σ_h', '${res.thinHoopStressMpa.toStringAsFixed(2)} MPa', res.thinHoopStressMpa <= res.allowableStressMpa),
-        _StatusKpi('Lamé σ_max', '${res.thickHoopStressMpa.toStringAsFixed(2)} MPa', res.stressOk),
+        _StatusKpi('Base Abut t', '${res.baseAbutmentThick.toStringAsFixed(2)} m', true),
         _StatusKpi('p_hd', '${res.seismicDynamicPressure.toStringAsFixed(1)} kPa', true),
       ]),
       const SizedBox(height: 12),
-      _SectionCard('ARCH GEOMETRY & SEISMIC COEFF kh', [
+      _SectionCard('ARCH CURVATURE, NON-UNIFORM THICKNESS & SEISMIC', [
+        CupertinoSlidingSegmentedControl<ArchDamProfileType>(
+          groupValue: _arch.profileType,
+          backgroundColor: AppColors.subtleFill,
+          thumbColor: AppColors.cardBg,
+          children: {
+            for (final t in ArchDamProfileType.values)
+              t: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Text(
+                  t.shortLabel,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _arch.profileType == t ? AppColors.accent : AppColors.inkSecondary,
+                  ),
+                ),
+              ),
+          },
+          onValueChanged: (v) {
+            if (v != null) setState(() => _arch = _arch.copyWith(profileType: v));
+          },
+        ),
+        const SizedBox(height: 10),
+        if (isDouble)
+          _Row([
+            _Num('Arch Bulge f (m)', _arch.verticalBulge, (v) => setState(() => _arch = _arch.copyWith(verticalBulge: v))),
+            _Num('Crest Lean e (m)', _arch.crestOverhang, (v) => setState(() => _arch = _arch.copyWith(crestOverhang: v))),
+            _Num('Abut Factor (×)', _arch.abutmentThickFactor, (v) => setState(() => _arch = _arch.copyWith(abutmentThickFactor: v.clamp(1.0, 2.5)))),
+          ])
+        else
+          _Row([
+            _Num('Abut Factor (×)', _arch.abutmentThickFactor, (v) => setState(() => _arch = _arch.copyWith(abutmentThickFactor: v.clamp(1.0, 2.5)))),
+          ]),
         _Row([
           _Num('Height H (m)', _arch.height, (v) => setState(() => _arch = _arch.copyWith(height: v))),
           _Num('Chord Lc (m)', _arch.crestChord, (v) => setState(() => _arch = _arch.copyWith(crestChord: v))),
@@ -502,8 +555,11 @@ class _WallDamViewState extends State<WallDamView> {
         ]),
         _Row([
           _Num('Crest t (m)', _arch.crestThick, (v) => setState(() => _arch = _arch.copyWith(crestThick: v))),
-          _Num('Const Top (m)', _arch.constTopHeight, (v) => setState(() => _arch = _arch.copyWith(constTopHeight: v))),
           _Num('Base t (m)', _arch.baseThick, (v) => setState(() => _arch = _arch.copyWith(baseThick: v))),
+        ]),
+        _Row([
+          _Num('Const Top (m)', _arch.constTopHeight, (v) => setState(() => _arch = _arch.copyWith(constTopHeight: v))),
+          _Num('Const Bot (m)', _arch.constBottomHeight, (v) => setState(() => _arch = _arch.copyWith(constBottomHeight: v))),
         ]),
         _Row([
           _Num('Water hw (m)', _arch.waterDepth, (v) => setState(() => _arch = _arch.copyWith(waterDepth: v))),
@@ -866,47 +922,212 @@ class _ArchDamPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * 0.5, size.height * 0.88);
+    final center = Offset(size.width * 0.5, size.height * 0.90);
     final ang = input.centralAngleDeg * math.pi / 180.0;
     final rScale = (size.height * 0.72) / math.max(result.extradosRadius, 1.0);
     final rOut = result.extradosRadius * rScale;
-    final tPx = (input.baseThick * rScale).clamp(10.0, rOut * 0.35);
-    final rIn = rOut - tPx;
+    final tCrownPx = (input.baseThick * rScale).clamp(9.0, rOut * 0.28);
+    final abutFactor = input.abutmentThickFactor.clamp(1.0, 2.5);
 
     final start = -math.pi * 0.5 - ang * 0.5;
-    final arch = Path()
-      ..addArc(Rect.fromCircle(center: center, radius: rOut), start, ang)
-      ..arcTo(Rect.fromCircle(center: center, radius: rIn), start + ang, -ang, false)
-      ..close();
+    const segs = 28;
+    final arch = Path();
+    for (var i = 0; i <= segs; i++) {
+      final a = start + (i / segs) * ang;
+      final pt = Offset(center.dx + rOut * math.cos(a), center.dy + rOut * math.sin(a));
+      if (i == 0) {
+        arch.moveTo(pt.dx, pt.dy);
+      } else {
+        arch.lineTo(pt.dx, pt.dy);
+      }
+    }
+    // Non-uniform intrados: thicker at abutments (u = ±1) than crown (u = 0)
+    for (var i = segs; i >= 0; i--) {
+      final frac = i / segs;
+      final u = 2.0 * frac - 1.0; // -1 at left abutment, 0 at crown, +1 at right abutment
+      final tHere = tCrownPx * (1.0 + (abutFactor - 1.0) * u * u);
+      final rIn = math.max(rOut - tHere, rOut * 0.45);
+      final a = start + frac * ang;
+      arch.lineTo(center.dx + rIn * math.cos(a), center.dy + rIn * math.sin(a));
+    }
+    arch.close();
 
     // Reservoir water arc upstream
     canvas.drawArc(
-      Rect.fromCircle(center: center, radius: rOut + 16),
+      Rect.fromCircle(center: center, radius: rOut + 14),
       start,
       ang,
       false,
       Paint()
         ..color = const Color(0xFF0EA5E9).withValues(alpha: 0.28)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 22,
+        ..strokeWidth = 20,
     );
 
     canvas.drawPath(arch, Paint()..color = AppColors.inkMuted.withValues(alpha: 0.45));
-    canvas.drawPath(arch, Paint()..color = result.stressOk ? AppColors.memberInk : AppColors.danger..style = PaintingStyle.stroke..strokeWidth = 2);
+    canvas.drawPath(arch, Paint()..color = result.stressOk ? AppColors.memberInk : AppColors.danger..style = PaintingStyle.stroke..strokeWidth = 1.9);
 
-    // Canyon abutment blocks
+    // Label crown vs abutment thickness
     final tp = TextPainter(
       text: TextSpan(
-        text: '2θc=${input.centralAngleDeg.toStringAsFixed(0)}° · T=${(result.abutmentThrustPerMeter / 1000).toStringAsFixed(1)} MN/m',
-        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.accent),
+        text: '2θc=${input.centralAngleDeg.toStringAsFixed(0)}° · t_c=${input.baseThick.toStringAsFixed(1)}m → t_a=${result.baseAbutmentThick.toStringAsFixed(1)}m · T=${(result.abutmentThrustPerMeter / 1000).toStringAsFixed(1)} MN/m',
+        style: TextStyle(fontSize: 9.2, fontWeight: FontWeight.w700, color: AppColors.accent),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    tp.paint(canvas, Offset((size.width - tp.width) * 0.5, size.height - 20));
+    tp.paint(canvas, Offset((size.width - tp.width) * 0.5, size.height - 17));
   }
 
   @override
   bool shouldRepaint(covariant _ArchDamPainter old) => true;
+}
+
+class _ArchVerticalPainter extends CustomPainter {
+  _ArchVerticalPainter({required this.input, required this.result});
+  final ArchDamInput input;
+  final ArchDamResult result;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pts = result.verticalProfile;
+    if (pts.length < 2) return;
+
+    final h = math.max(input.height, 2.0);
+    var minX = 0.0;
+    var maxX = input.baseThick;
+    for (final pt in pts) {
+      if (pt.xUpstream < minX) minX = pt.xUpstream;
+      if (pt.xDownstream > maxX) maxX = pt.xDownstream;
+    }
+    final spanX = math.max(maxX - minX, 8.0);
+    const padL = 52.0;
+    const padR = 46.0;
+    const padT = 18.0;
+    const padB = 26.0;
+
+    final sy = (size.height - padT - padB) / h;
+    final sx = (size.width - padL - padR) / math.max(spanX * 1.4, 12.0);
+    final s = math.min(sy, sx * 1.45);
+    final baseY = size.height - padB;
+    final midX = (minX + maxX) * 0.5;
+    final xOrigin = size.width * 0.52 - midX * s;
+
+    Offset p(double x, double z) => Offset(xOrigin + x * s, baseY - z * s);
+
+    // Reservoir water polygon up to curved upstream face
+    final hw = input.waterDepth.clamp(0.1, h);
+    final waterPath = Path()..moveTo(8, p(0, hw).dy);
+    for (final pt in pts.reversed) {
+      if (pt.z <= hw + 0.01) {
+        waterPath.lineTo(p(pt.xUpstream, pt.z).dx, p(pt.xUpstream, pt.z).dy);
+      }
+    }
+    waterPath
+      ..lineTo(p(pts.first.xUpstream, 0).dx, baseY)
+      ..lineTo(8, baseY)
+      ..close();
+    canvas.drawPath(waterPath, Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.25));
+    final hwY = p(0, hw).dy;
+    canvas.drawLine(
+      Offset(8, hwY),
+      Offset(p(pts.last.xUpstream, hw).dx, hwY),
+      Paint()..color = const Color(0xFF0284C7)..strokeWidth = 1.8,
+    );
+
+    // Westergaard dynamic hydrodynamic parabola on curved upstream face
+    if (result.seismicDynamicPressure > 0.1) {
+      final hydro = Path();
+      var started = false;
+      for (final pt in pts.reversed) {
+        if (pt.z <= hw + 0.01) {
+          final depthFrac = ((hw - pt.z) / hw).clamp(0.0, 1.0);
+          final offPx = 22.0 * math.sqrt(depthFrac);
+          final px = p(pt.xUpstream, pt.z).dx - offPx;
+          final py = p(pt.xUpstream, pt.z).dy;
+          if (!started) {
+            hydro.moveTo(p(pt.xUpstream, pt.z).dx, py);
+            started = true;
+          }
+          hydro.lineTo(px, py);
+        }
+      }
+      for (final pt in pts) {
+        if (pt.z <= hw + 0.01) {
+          hydro.lineTo(p(pt.xUpstream, pt.z).dx, p(pt.xUpstream, pt.z).dy);
+        }
+      }
+      hydro.close();
+      canvas.drawPath(hydro, Paint()..color = const Color(0xFF06B6D4).withValues(alpha: 0.24));
+      canvas.drawPath(
+        hydro,
+        Paint()..color = const Color(0xFF0891B2)..style = PaintingStyle.stroke..strokeWidth = 1.3,
+      );
+    }
+
+    // Arch dam vertical crown section polygon
+    final body = Path()..moveTo(p(pts.first.xUpstream, pts.first.z).dx, p(pts.first.xUpstream, pts.first.z).dy);
+    for (final pt in pts) {
+      body.lineTo(p(pt.xUpstream, pt.z).dx, p(pt.xUpstream, pt.z).dy);
+    }
+    for (final pt in pts.reversed) {
+      body.lineTo(p(pt.xDownstream, pt.z).dx, p(pt.xDownstream, pt.z).dy);
+    }
+    body.close();
+    canvas.drawPath(body, Paint()..color = AppColors.inkMuted.withValues(alpha: 0.45));
+    canvas.drawPath(
+      body,
+      Paint()
+        ..color = result.stressOk ? AppColors.memberInk : AppColors.danger
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0,
+    );
+
+    // Dashed centerline curve showing double-curvature arch axis
+    final dashPaint = Paint()
+      ..color = AppColors.accent.withValues(alpha: 0.85)
+      ..strokeWidth = 1.3;
+    for (var i = 0; i < pts.length - 1; i++) {
+      final a = p(pts[i].xCenter, pts[i].z);
+      final b = p(pts[i + 1].xCenter, pts[i + 1].z);
+      canvas.drawLine(a, Offset.lerp(a, b, 0.55)!, dashPaint);
+    }
+
+    // Foundation bedrock datum
+    canvas.drawLine(Offset(8, baseY), Offset(size.width - 8, baseY), Paint()..color = AppColors.ink..strokeWidth = 2.4);
+
+    // Crisp labels
+    final topPt = pts.last;
+    final botPt = pts.first;
+    _lbl(canvas, 'hw=${hw.toStringAsFixed(0)}m', Offset(12, hwY - 12), const Color(0xFF0284C7));
+    _lbl(canvas, 't_c=${topPt.thickness.toStringAsFixed(1)}m', Offset(p(topPt.xDownstream, topPt.z).dx + 6, p(0, topPt.z).dy - 4), AppColors.ink);
+    _lbl(canvas, 't_b=${botPt.thickness.toStringAsFixed(1)}m', Offset(p(botPt.xDownstream, 0).dx + 6, baseY - 14), AppColors.ink);
+    if (input.profileType == ArchDamProfileType.doubleCurvature) {
+      _lbl(
+        canvas,
+        'f=${input.verticalBulge.toStringAsFixed(1)}m  e=${input.crestOverhang.toStringAsFixed(1)}m  (Double Arch)',
+        Offset((size.width - 175) * 0.5, size.height - 17),
+        AppColors.accent,
+      );
+    } else {
+      _lbl(
+        canvas,
+        'Single-Curvature Vertical Extrados  H=${h.toStringAsFixed(0)}m',
+        Offset((size.width - 195) * 0.5, size.height - 17),
+        AppColors.accent,
+      );
+    }
+  }
+
+  void _lbl(Canvas c, String t, Offset pos, Color col) {
+    final tp = TextPainter(
+      text: TextSpan(text: t, style: TextStyle(fontSize: 9.2, fontWeight: FontWeight.w700, color: col)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(c, pos);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ArchVerticalPainter old) => true;
 }
 
 // ---------------------------------------------------------------------------

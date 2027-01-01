@@ -274,6 +274,29 @@ void main() {
       expect(rSeis.abutmentThrustPerMeter, greaterThan(rStatic.abutmentThrustPerMeter));
       expect(rSeis.seismicDynamicPressure, greaterThan(0.0));
       expect(rNoDyn.seismicDynamicPressure, 0.0);
+
+      // Double-curvature vertical profile & non-uniform abutment thickness
+      final rDouble = WallDamSolver.solveArchDam(
+        inp.copyWith(
+          profileType: ArchDamProfileType.doubleCurvature,
+          verticalBulge: 6.0,
+          crestOverhang: 3.5,
+          abutmentThickFactor: 1.5,
+          constBottomHeight: 4.0,
+        ),
+      );
+      final rSingle = WallDamSolver.solveArchDam(
+        inp.copyWith(profileType: ArchDamProfileType.singleCurvature),
+      );
+      expect(rDouble.verticalProfile.length, 13);
+      expect(rDouble.verticalProfile.first.z, 0.0);
+      expect(rDouble.verticalProfile.last.z, closeTo(inp.height, 1e-6));
+      expect(rDouble.verticalRadius.isFinite, isTrue);
+      expect(rSingle.verticalRadius.isFinite, isFalse);
+      expect(rDouble.verticalArchStressMpa, greaterThan(0.0));
+      expect(rDouble.thinHoopStressMpa, lessThan(rSingle.thinHoopStressMpa));
+      expect(rDouble.baseAbutmentThick, closeTo(inp.baseThick * 1.5, 1e-6));
+      expect(rDouble.abutmentStressMpa, lessThan(rDouble.thinHoopStressMpa));
     });
 
     test('Wall supports earth height, river training front water, and pure liquid retaining mode', () {
@@ -386,6 +409,7 @@ void main() {
       await tester.tap(find.text('Arch'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Concrete Arch Dam Plan'), findsOneWidget);
+      expect(find.textContaining('Vertical Profile (Double-Curvature Dome)'), findsOneWidget);
 
       // Toggle Dark Mode from bottom of 3-dots menu
       await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));
