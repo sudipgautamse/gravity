@@ -346,6 +346,7 @@ class _HydraulicsViewState extends State<HydraulicsView> {
 
   List<Widget> _buildUndersluice(UndersluiceResult res) {
     const presets = <double>[0, 10, 20, 50, 75, 100];
+    final byQ = _sluice.solveMode == UndersluiceSolveMode.givenDischarge;
     return [
       _DiagramCard(
         title: 'Undersluice (${res.regimeLabel})',
@@ -360,7 +361,11 @@ class _HydraulicsViewState extends State<HydraulicsView> {
       const SizedBox(height: 10),
       _KpiRow([
         _Kpi('Total Q', '${res.discharge.toStringAsFixed(1)} m³/s', AppColors.accent),
-        _Kpi('Total L', '${res.totalLength.toStringAsFixed(1)} m', AppColors.deformed),
+        _Kpi(
+          byQ ? 'Req. Open' : 'Total L',
+          byQ ? '${res.openingPercentUsed.toStringAsFixed(1)}%' : '${res.totalLength.toStringAsFixed(1)} m',
+          res.dischargeExceedsCapacity ? AppColors.danger : AppColors.deformed,
+        ),
         _Kpi('Open a', '${res.effectiveOpening.toStringAsFixed(2)} m', AppColors.success),
       ]),
       const SizedBox(height: 8),
@@ -369,17 +374,63 @@ class _HydraulicsViewState extends State<HydraulicsView> {
         _Kpi('Fr_vc', res.froudeVc.toStringAsFixed(2), AppColors.moment),
         _Kpi('Gate Thrust', '${(res.gateThrustPerBay / 1000).toStringAsFixed(0)} kN', AppColors.load),
       ]),
+      if (res.dischargeExceedsCapacity) ...[
+        const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: AppColors.warningBg,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Text(
+            '⚠ Target Q (${_sluice.designDischarge.toStringAsFixed(1)} m³/s) exceeds 100% open capacity (${res.discharge.toStringAsFixed(1)} m³/s). Increase b, n, h_g, or y₁.',
+            style: TextStyle(fontSize: 11.2, fontWeight: FontWeight.w700, color: AppColors.warningText),
+          ),
+        ),
+      ],
       const SizedBox(height: 12),
       _InputCard(
-        title: 'UNDERSLUICE LENGTH, HEIGHT & OPENING %',
+        title: 'UNDERSLUICE DISCHARGE, LENGTH & OPENING',
         children: [
+          CupertinoSlidingSegmentedControl<UndersluiceSolveMode>(
+            groupValue: _sluice.solveMode,
+            backgroundColor: AppColors.subtleFill,
+            thumbColor: AppColors.cardBg,
+            children: {
+              for (final m in UndersluiceSolveMode.values)
+                m: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Text(
+                    m.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _sluice.solveMode == m ? AppColors.accent : AppColors.inkSecondary,
+                    ),
+                  ),
+                ),
+            },
+            onValueChanged: (v) {
+              if (v != null) setState(() => _sluice = _sluice.copyWith(solveMode: v));
+            },
+          ),
+          const SizedBox(height: 10),
+          if (byQ)
+            _FieldRow([
+              _NumInput(
+                'Discharge Q (m³/s)',
+                _sluice.designDischarge,
+                (v) => setState(() => _sluice = _sluice.copyWith(designDischarge: v)),
+              ),
+              _NumInput('U/S Depth y₁ (m)', _sluice.upstreamDepth, (v) => setState(() => _sluice = _sluice.copyWith(upstreamDepth: v))),
+            ]),
           _FieldRow([
             _NumInput('Bay Length b (m)', _sluice.bayWidth, (v) => setState(() => _sluice = _sluice.copyWith(bayWidth: v))),
             _NumInput('Bays n', _sluice.numBays.toDouble(), (v) => setState(() => _sluice = _sluice.copyWith(numBays: v.round().clamp(1, 30)))),
             _NumInput('Height h_g (m)', _sluice.gateHeight, (v) => setState(() => _sluice = _sluice.copyWith(gateHeight: v))),
           ]),
           Text(
-            'Gate Opening Preset (${_sluice.openingPercent.toStringAsFixed(0)}%  →  a = ${res.effectiveOpening.toStringAsFixed(2)} m)',
+            'Gate Opening Preset (${res.openingPercentUsed.toStringAsFixed(byQ ? 1 : 0)}%  →  a = ${res.effectiveOpening.toStringAsFixed(2)} m,  Total L = ${res.totalLength.toStringAsFixed(1)} m)',
             style: TextStyle(fontSize: 10.6, fontWeight: FontWeight.w700, color: AppColors.inkSecondary),
           ),
           const SizedBox(height: 6),
@@ -387,14 +438,19 @@ class _HydraulicsViewState extends State<HydraulicsView> {
             spacing: 6,
             runSpacing: 6,
             children: presets.map((pct) {
-              final active = (_sluice.openingPercent - pct).abs() < 0.5;
+              final active = !byQ && (_sluice.openingPercent - pct).abs() < 0.5;
               final label = pct == 100 ? 'Whole' : '${pct.toInt()}%';
               return CupertinoButton(
                 padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
                 minimumSize: Size.zero,
                 color: active ? AppColors.accent : AppColors.subtleFill,
                 borderRadius: BorderRadius.circular(8),
-                onPressed: () => setState(() => _sluice = _sluice.copyWith(openingPercent: pct)),
+                onPressed: () => setState(
+                  () => _sluice = _sluice.copyWith(
+                    solveMode: UndersluiceSolveMode.givenOpening,
+                    openingPercent: pct,
+                  ),
+                ),
                 child: Text(
                   label,
                   style: TextStyle(
@@ -408,18 +464,25 @@ class _HydraulicsViewState extends State<HydraulicsView> {
           ),
           const SizedBox(height: 8),
           _FieldRow([
-            _NumInput(
-              'Custom Open (%)',
-              _sluice.openingPercent,
-              (v) => setState(() => _sluice = _sluice.copyWith(openingPercent: v.clamp(0.0, 100.0))),
-            ),
-            _NumInput('U/S Depth y₁ (m)', _sluice.upstreamDepth, (v) => setState(() => _sluice = _sluice.copyWith(upstreamDepth: v))),
+            if (!byQ) ...[
+              _NumInput(
+                'Custom Open (%)',
+                _sluice.openingPercent,
+                (v) => setState(() => _sluice = _sluice.copyWith(openingPercent: v.clamp(0.0, 100.0))),
+              ),
+              _NumInput('U/S Depth y₁ (m)', _sluice.upstreamDepth, (v) => setState(() => _sluice = _sluice.copyWith(upstreamDepth: v))),
+            ] else ...[
+              _NumInput('Tailwater yt (m)', _sluice.tailwaterDepth, (v) => setState(() => _sluice = _sluice.copyWith(tailwaterDepth: v))),
+              _NumInput('Cc', _sluice.contractionCoeff, (v) => setState(() => _sluice = _sluice.copyWith(contractionCoeff: v))),
+              _NumInput('Cv', _sluice.velocityCoeff, (v) => setState(() => _sluice = _sluice.copyWith(velocityCoeff: v))),
+            ],
           ]),
-          _FieldRow([
-            _NumInput('Tailwater yt (m)', _sluice.tailwaterDepth, (v) => setState(() => _sluice = _sluice.copyWith(tailwaterDepth: v))),
-            _NumInput('Cc', _sluice.contractionCoeff, (v) => setState(() => _sluice = _sluice.copyWith(contractionCoeff: v))),
-            _NumInput('Cv', _sluice.velocityCoeff, (v) => setState(() => _sluice = _sluice.copyWith(velocityCoeff: v))),
-          ]),
+          if (!byQ)
+            _FieldRow([
+              _NumInput('Tailwater yt (m)', _sluice.tailwaterDepth, (v) => setState(() => _sluice = _sluice.copyWith(tailwaterDepth: v))),
+              _NumInput('Cc', _sluice.contractionCoeff, (v) => setState(() => _sluice = _sluice.copyWith(contractionCoeff: v))),
+              _NumInput('Cv', _sluice.velocityCoeff, (v) => setState(() => _sluice = _sluice.copyWith(velocityCoeff: v))),
+            ]),
         ],
       ),
     ];
@@ -616,7 +679,7 @@ class _UndersluicePainter extends CustomPainter {
 
     final y1Y = floorY - input.upstreamDepth * sy;
     final hgY = floorY - input.gateHeight * sy;
-    final openY = floorY - input.gateOpening * sy;
+    final openY = floorY - result.effectiveOpening * sy;
     final vcY = floorY - result.venaContractaDepth * sy;
     final twY = floorY - input.tailwaterDepth * sy;
 
@@ -675,7 +738,7 @@ class _UndersluicePainter extends CustomPainter {
     _label(canvas, 'y₁=${input.upstreamDepth.toStringAsFixed(1)}m', Offset(14, y1Y - 13), const Color(0xFF0284C7));
     _label(
       canvas,
-      '${input.openingPercent.toStringAsFixed(0)}% (a=${result.effectiveOpening.toStringAsFixed(2)}m)',
+      '${result.openingPercentUsed.toStringAsFixed(input.solveMode == UndersluiceSolveMode.givenDischarge ? 1 : 0)}% (a=${result.effectiveOpening.toStringAsFixed(2)}m)',
       Offset(gateX + 8, openY - 6),
       AppColors.ink,
     );

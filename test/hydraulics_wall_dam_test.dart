@@ -110,6 +110,38 @@ void main() {
       );
       expect(rOpenBay.isFullyOpenFreeSurface, isTrue);
       expect(rOpenBay.gateThrustPerBay, 0.0);
+
+      // Given Q -> Open % inverse solver round-trips accurately
+      final rByQ = HydraulicsSolver.solveUndersluice(
+        base.copyWith(
+          solveMode: UndersluiceSolveMode.givenDischarge,
+          designDischarge: 120.0,
+        ),
+      );
+      expect(rByQ.discharge, closeTo(120.0, 0.5));
+      expect(rByQ.openingPercentUsed, greaterThan(5.0));
+      expect(rByQ.openingPercentUsed, lessThan(100.0));
+      expect(rByQ.dischargeExceedsCapacity, isFalse);
+
+      // Exceeding 100% capacity flags warning and clamps to 100%
+      final rOver = HydraulicsSolver.solveUndersluice(
+        base.copyWith(
+          solveMode: UndersluiceSolveMode.givenDischarge,
+          designDischarge: 5000.0,
+        ),
+      );
+      expect(rOver.openingPercentUsed, 100.0);
+      expect(rOver.dischargeExceedsCapacity, isTrue);
+
+      // Zero discharge closes gate
+      final rZero = HydraulicsSolver.solveUndersluice(
+        base.copyWith(
+          solveMode: UndersluiceSolveMode.givenDischarge,
+          designDischarge: 0.0,
+        ),
+      );
+      expect(rZero.isClosed, isTrue);
+      expect(rZero.openingPercentUsed, 0.0);
     });
   });
 
@@ -312,6 +344,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Undersluice ('), findsOneWidget);
       expect(find.text('Whole'), findsOneWidget);
+      expect(find.text('Given Q → Open %'), findsOneWidget);
+      await tester.tap(find.text('Given Q → Open %'));
+      await tester.pumpAndSettle();
+      expect(find.text('Discharge Q (m³/s)'), findsOneWidget);
+      expect(find.text('Req. Open'), findsOneWidget);
 
       // Switch to Wall / Dam Analysis via 3-dots menu
       await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));

@@ -213,8 +213,18 @@ class OgeeWeirResult {
   final String reportText;
 }
 
+enum UndersluiceSolveMode {
+  givenOpening('Given Open → Q'),
+  givenDischarge('Given Q → Open %');
+
+  const UndersluiceSolveMode(this.label);
+  final String label;
+}
+
 class UndersluiceInput {
   const UndersluiceInput({
+    this.solveMode = UndersluiceSolveMode.givenOpening,
+    this.designDischarge = 60.0, // target total Q (m³/s) when solveMode == givenDischarge
     this.bayWidth = 4.0, // b (m) length/width per bay
     this.numBays = 2,
     this.gateHeight = 2.5, // h_g (m) clear vertical height of undersluice gate
@@ -225,6 +235,8 @@ class UndersluiceInput {
     this.velocityCoeff = 0.97, // Cv
   });
 
+  final UndersluiceSolveMode solveMode;
+  final double designDischarge;
   final double bayWidth;
   final int numBays;
   final double gateHeight;
@@ -238,6 +250,8 @@ class UndersluiceInput {
   double get gateOpening => gateHeight * (openingPercent.clamp(0.0, 100.0) / 100.0);
 
   UndersluiceInput copyWith({
+    UndersluiceSolveMode? solveMode,
+    double? designDischarge,
     double? bayWidth,
     int? numBays,
     double? gateHeight,
@@ -254,6 +268,8 @@ class UndersluiceInput {
             ? ((gateOpening / math.max(newGateH, 0.05)) * 100.0).clamp(0.0, 100.0)
             : this.openingPercent);
     return UndersluiceInput(
+      solveMode: solveMode ?? this.solveMode,
+      designDischarge: designDischarge ?? this.designDischarge,
       bayWidth: bayWidth ?? this.bayWidth,
       numBays: numBays ?? this.numBays,
       gateHeight: newGateH,
@@ -271,6 +287,8 @@ class UndersluiceResult {
     required this.isClosed,
     required this.isFullyOpenFreeSurface,
     required this.isSubmerged,
+    required this.openingPercentUsed, // actual % used (or solved from Q)
+    required this.dischargeExceedsCapacity,
     required this.effectiveOpening, // a = h_g * pct/100 (m)
     required this.totalLength, // n * b (m)
     required this.discharge, // total Q (m³/s)
@@ -292,6 +310,8 @@ class UndersluiceResult {
   final bool isClosed;
   final bool isFullyOpenFreeSurface;
   final bool isSubmerged;
+  final double openingPercentUsed;
+  final bool dischargeExceedsCapacity;
   final double effectiveOpening;
   final double totalLength;
   final double discharge;
@@ -646,16 +666,54 @@ class HydraulicsSolver {
   }
 
   static UndersluiceResult solveUndersluice(UndersluiceInput input) {
+    if (input.solveMode == UndersluiceSolveMode.givenDischarge) {
+      final qTarget = math.max(input.designDischarge, 0.0);
+      if (qTarget <= 1e-4) {
+        return _evalUndersluiceAtPct(input, 0.0, targetQ: qTarget);
+      }
+      final rMax = _evalUndersluiceAtPct(input, 100.0, targetQ: qTarget);
+      if (qTarget >= rMax.discharge - 1e-4) {
+        return _evalUndersluiceAtPct(
+          input,
+          100.0,
+          targetQ: qTarget,
+          exceedsCap: qTarget > rMax.discharge + 0.05,
+        );
+      }
+      var lo = 0.0;
+      var hi = 100.0;
+      for (var i = 0; i < 36; i++) {
+        final mid = 0.5 * (lo + hi);
+        if (_evalUndersluiceAtPct(input, mid).discharge < qTarget) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      return _evalUndersluiceAtPct(input, 0.5 * (lo + hi), targetQ: qTarget);
+    }
+    return _evalUndersluiceAtPct(input, input.openingPercent);
+  }
+
+  static UndersluiceResult _evalUndersluiceAtPct(
+    UndersluiceInput input,
+    double pctInput, {
+    double? targetQ,
+    bool exceedsCap = false,
+  }) {
     final b = math.max(input.bayWidth, 0.1);
     final nb = math.max(input.numBays, 1);
     final totalLen = b * nb;
     final hg = math.max(input.gateHeight, 0.1);
-    final pct = input.openingPercent.clamp(0.0, 100.0);
+    final pct = pctInput.clamp(0.0, 100.0);
     final a = hg * (pct / 100.0);
     final y1 = math.max(input.upstreamDepth, 0.05);
     final yt = math.max(input.tailwaterDepth, 0.0);
     final cc = input.contractionCoeff.clamp(0.45, 0.90);
     final cv = input.velocityCoeff.clamp(0.70, 1.00);
+    final modeSuffix = targetQ != null
+        ? ' (Target Q=${targetQ.toStringAsFixed(1)} m³/s${exceedsCap ? ' — EXCEEDS 100% CAP.' : ''})'
+        : '';
 
     // Case 0: Gate fully closed (0%)
     if (pct <= 0.01 || a < 0.001) {
@@ -667,7 +725,7 @@ class HydraulicsSolver {
         ..writeln('GRAVITY — HYDRAULICS: UNDERSLUICE / SLUICE GATE FLOW')
         ..writeln('================================================================')
         ..writeln('Bays = $nb × ${b.toStringAsFixed(2)} m (Total L = ${totalLen.toStringAsFixed(2)} m)   |   Gate Height h_g = ${hg.toStringAsFixed(2)} m')
-        ..writeln('Gate Opening = 0% (CLOSED)   |   a = 0.000 m')
+        ..writeln('Gate Opening = 0% (CLOSED)   |   a = 0.000 m$modeSuffix')
         ..writeln('Upstream y₁ = ${y1.toStringAsFixed(2)} m   |   Tailwater yt = ${yt.toStringAsFixed(2)} m')
         ..writeln()
         ..writeln('1. REGIME: GATE CLOSED (NO FLOW)')
@@ -679,6 +737,8 @@ class HydraulicsSolver {
         isClosed: true,
         isFullyOpenFreeSurface: false,
         isSubmerged: false,
+        openingPercentUsed: pct,
+        dischargeExceedsCapacity: exceedsCap,
         effectiveOpening: 0.0,
         totalLength: totalLen,
         discharge: 0.0,
@@ -717,7 +777,7 @@ class HydraulicsSolver {
         ..writeln('GRAVITY — HYDRAULICS: UNDERSLUICE / SLUICE GATE FLOW')
         ..writeln('================================================================')
         ..writeln('Bays = $nb × ${b.toStringAsFixed(2)} m (Total L = ${totalLen.toStringAsFixed(2)} m)   |   Gate Height h_g = ${hg.toStringAsFixed(2)} m')
-        ..writeln('Gate Opening = ${pct.toStringAsFixed(0)}% (GATE CLEAR — FREE SURFACE BAY FLOW)')
+        ..writeln('Gate Opening = ${pct.toStringAsFixed(1)}% (GATE CLEAR — FREE SURFACE BAY FLOW)$modeSuffix')
         ..writeln('Upstream y₁ = ${y1.toStringAsFixed(2)} m ≤ a = ${a.toStringAsFixed(2)} m   |   Tailwater yt = ${yt.toStringAsFixed(2)} m')
         ..writeln()
         ..writeln('1. DISCHARGE (OPEN-BAY CRITICAL FLOW)')
@@ -728,6 +788,8 @@ class HydraulicsSolver {
         isClosed: false,
         isFullyOpenFreeSurface: true,
         isSubmerged: isSub,
+        openingPercentUsed: pct,
+        dischargeExceedsCapacity: exceedsCap,
         effectiveOpening: a,
         totalLength: totalLen,
         discharge: qTotal,
@@ -799,14 +861,14 @@ class HydraulicsSolver {
     final v2 = qUnit / math.max(dsDepth, 0.02);
     final momChange = _rhoW * qPerBay * (v2 - v1);
     final fGate = math.max(p1 - p2 - momChange, 0.0);
-    final openLabel = pct >= 99.9 ? '100% (FULL)' : '${pct.toStringAsFixed(0)}%';
+    final openLabel = pct >= 99.9 ? '100% (FULL)' : '${pct.toStringAsFixed(1)}%';
 
     final sb = StringBuffer();
     sb.writeln('================================================================');
     sb.writeln('GRAVITY — HYDRAULICS: UNDERSLUICE / SLUICE GATE FLOW');
     sb.writeln('================================================================');
     sb.writeln('Bays = $nb × ${b.toStringAsFixed(2)} m (Total L = ${totalLen.toStringAsFixed(2)} m)   |   Gate Height h_g = ${hg.toStringAsFixed(2)} m');
-    sb.writeln('Gate Opening = $openLabel   |   Effective a = ${aEff.toStringAsFixed(3)} m');
+    sb.writeln('Gate Opening = $openLabel   |   Effective a = ${aEff.toStringAsFixed(3)} m$modeSuffix');
     sb.writeln('Upstream Depth y₁ = ${y1.toStringAsFixed(3)} m   |   Tailwater yt = ${yt.toStringAsFixed(3)} m');
     sb.writeln('Coefficients: Cc = ${cc.toStringAsFixed(2)}, Cv = ${cv.toStringAsFixed(2)}, Cd = ${cd.toStringAsFixed(3)}');
     sb.writeln();
@@ -832,6 +894,8 @@ class HydraulicsSolver {
       isClosed: false,
       isFullyOpenFreeSurface: false,
       isSubmerged: isSubmerged,
+      openingPercentUsed: pct,
+      dischargeExceedsCapacity: exceedsCap,
       effectiveOpening: aEff,
       totalLength: totalLen,
       discharge: qTotal,
