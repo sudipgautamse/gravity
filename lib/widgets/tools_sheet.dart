@@ -38,6 +38,7 @@ class ToolsSheet extends StatefulWidget {
     required this.onAngleUnitChanged,
     required this.onMatricesChanged,
     this.initialTab = ToolsTab.calc,
+    this.embedded = false,
   });
 
   final UserMathEnv env;
@@ -50,6 +51,7 @@ class ToolsSheet extends StatefulWidget {
   final ValueChanged<AngleUnit> onAngleUnitChanged;
   final void Function(MatrixData a, MatrixData b) onMatricesChanged;
   final ToolsTab initialTab;
+  final bool embedded;
 
   @override
   State<ToolsSheet> createState() => _ToolsSheetState();
@@ -115,6 +117,85 @@ class _ToolsSheetState extends State<ToolsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final body = Column(
+      children: [
+        // Fixed 5-tab selector bar
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          decoration: BoxDecoration(
+            color: AppColors.cardBg,
+            border: Border(bottom: BorderSide(color: AppColors.hairline)),
+          ),
+          child: CupertinoSlidingSegmentedControl<ToolsTab>(
+            backgroundColor: AppColors.subtleFill,
+            thumbColor: AppColors.cardBg,
+            groupValue: _tab,
+            children: {
+              for (final t in ToolsTab.values)
+                t: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Text(
+                    t.label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: t == _tab ? FontWeight.w700 : FontWeight.w500,
+                      color: t == _tab
+                          ? AppColors.accent
+                          : AppColors.inkSecondary,
+                    ),
+                  ),
+                ),
+            },
+            onValueChanged: (v) {
+              if (v != null) setState(() => _tab = v);
+            },
+          ),
+        ),
+        // IndexedStack keeps every sub-tool mounted so expressions, graphs,
+        // user definitions, matrices, and land conversions are always retained.
+        Expanded(
+          child: IndexedStack(
+            index: _tab.index,
+            children: [
+              ScientificCalculatorSheet(
+                embedded: true,
+                env: _env,
+                angleUnit: _angleUnit,
+                onAngleUnitChanged: _updateAngleUnit,
+              ),
+              GraphPlotterSheet(
+                graphs: _graphs,
+                env: _env,
+                angleUnit: _angleUnit,
+                onGraphsChanged: _updateGraphs,
+              ),
+              DefinitionsSheet(
+                env: _env,
+                angleUnit: _angleUnit,
+                onEnvChanged: _updateEnv,
+                onPlotFunction: _plotFromDefs,
+              ),
+              MatrixSheet(
+                matrixA: _matrixA,
+                matrixB: _matrixB,
+                onChanged: _updateMatrices,
+              ),
+              const LandAreaSheet(embedded: true),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (widget.embedded) {
+      return ColoredBox(
+        color: AppColors.groupedBg,
+        child: body,
+      );
+    }
+
     return CupertinoPageScaffold(
       backgroundColor: AppColors.groupedBg,
       navigationBar: CupertinoNavigationBar(
@@ -130,75 +211,7 @@ class _ToolsSheetState extends State<ToolsSheet> {
           style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
         ),
       ),
-      child: SafeArea(
-        child: Column(
-          children: [
-            // Fixed 5-tab selector bar
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-              decoration: BoxDecoration(
-                color: AppColors.cardBg,
-                border: Border(bottom: BorderSide(color: AppColors.hairline)),
-              ),
-              child: CupertinoSlidingSegmentedControl<ToolsTab>(
-                backgroundColor: AppColors.subtleFill,
-                thumbColor: AppColors.cardBg,
-                groupValue: _tab,
-                children: {
-                  for (final t in ToolsTab.values)
-                    t: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: Text(
-                        t.label,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight:
-                              t == _tab ? FontWeight.w700 : FontWeight.w500,
-                          color: t == _tab
-                              ? AppColors.accent
-                              : AppColors.inkSecondary,
-                        ),
-                      ),
-                    ),
-                },
-                onValueChanged: (v) {
-                  if (v != null) setState(() => _tab = v);
-                },
-              ),
-            ),
-            Expanded(
-              child: switch (_tab) {
-                ToolsTab.calc => ScientificCalculatorSheet(
-                    embedded: true,
-                    env: _env,
-                    angleUnit: _angleUnit,
-                    onAngleUnitChanged: _updateAngleUnit,
-                  ),
-                ToolsTab.graph => GraphPlotterSheet(
-                    graphs: _graphs,
-                    env: _env,
-                    angleUnit: _angleUnit,
-                    onGraphsChanged: _updateGraphs,
-                  ),
-                ToolsTab.defs => DefinitionsSheet(
-                    env: _env,
-                    angleUnit: _angleUnit,
-                    onEnvChanged: _updateEnv,
-                    onPlotFunction: _plotFromDefs,
-                  ),
-                ToolsTab.matrix => MatrixSheet(
-                    matrixA: _matrixA,
-                    matrixB: _matrixB,
-                    onChanged: _updateMatrices,
-                  ),
-                ToolsTab.land => const LandAreaSheet(embedded: true),
-              },
-            ),
-          ],
-        ),
-      ),
+      child: SafeArea(child: body),
     );
   }
 }

@@ -85,8 +85,10 @@ void main() {
     await tester.pumpWidget(const StructLabApp());
     await tester.pumpAndSettle();
 
-    // Open Engineering Tools -> Calc (Casio fx-991EX)
-    await tester.tap(find.byIcon(CupertinoIcons.number_square));
+    // Open Engineering Tools -> Calc (Casio fx-991EX) via 3-dots menu
+    await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Calculator & Tools'));
     await tester.pumpAndSettle();
 
     expect(find.text('SHIFT'), findsOneWidget);

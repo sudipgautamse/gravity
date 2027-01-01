@@ -78,6 +78,27 @@ void main() {
       );
       expect(rCf.totalVertical, greaterThan(rStatic.totalVertical));
       expect(rCf.reportText, contains('COUNTERFORT'));
+
+      // Dynamic hydrodynamic pressure behind wall when water table > 0 and seismic enabled
+      final rWetDyn = WallDamSolver.solveRetainingWall(
+        staticWall.copyWith(
+          waterTableHeight: 4.0,
+          includeSeismic: true,
+          includeDynamicHydro: true,
+          kh: 0.15,
+        ),
+      );
+      final rWetNoDyn = WallDamSolver.solveRetainingWall(
+        staticWall.copyWith(
+          waterTableHeight: 4.0,
+          includeSeismic: true,
+          includeDynamicHydro: false,
+          kh: 0.15,
+        ),
+      );
+      expect(rWetDyn.dynamicHydroForce, greaterThan(0.0));
+      expect(rWetNoDyn.dynamicHydroForce, 0.0);
+      expect(rWetDyn.totalHorizontal, greaterThan(rWetNoDyn.totalHorizontal));
     });
 
     test('Concrete Gravity Dam checks drainage gallery uplift & Westergaard seismic', () {
@@ -90,6 +111,8 @@ void main() {
 
       expect(rDrain.upliftForce, lessThan(rFull.upliftForce));
       expect(rSeis.westergaardForce, greaterThan(0.0));
+      expect(rSeis.zangerCm, greaterThan(0.3));
+      expect(rSeis.zangerCm, lessThanOrEqualTo(0.735));
       expect(rSeis.seismicBodyInertia, greaterThan(0.0));
       expect(rSeis.principalToeStress, greaterThanOrEqualTo(rSeis.sigmaToe));
     });
@@ -100,6 +123,7 @@ void main() {
       final rSeis = WallDamSolver.solveEarthDam(inp.copyWith(includeSeismic: true, kh: 0.12));
 
       expect(rStatic.seepagePerMeter, greaterThan(0.0));
+      expect(rSeis.dynamicHydroForce, greaterThan(0.0));
       expect(rSeis.fosDownstreamSeepage, lessThan(rStatic.fosDownstreamSeepage));
       expect(rSeis.fosUpstreamRapidDrawdown, lessThan(rStatic.fosUpstreamRapidDrawdown));
     });
@@ -108,20 +132,32 @@ void main() {
       const inp = ArchDamInput(includeSeismic: false);
       final rStatic = WallDamSolver.solveArchDam(inp);
       final rSeis = WallDamSolver.solveArchDam(inp.copyWith(includeSeismic: true, kh: 0.15));
+      final rNoDyn = WallDamSolver.solveArchDam(
+        inp.copyWith(includeSeismic: true, includeDynamicHydro: false, kh: 0.15),
+      );
 
       expect(rStatic.thickHoopStressMpa, greaterThan(rStatic.thinHoopStressMpa));
       expect(rSeis.abutmentThrustPerMeter, greaterThan(rStatic.abutmentThrustPerMeter));
       expect(rSeis.seismicDynamicPressure, greaterThan(0.0));
+      expect(rNoDyn.seismicDynamicPressure, 0.0);
     });
 
-    testWidgets('HomeScreen switches smoothly into Hydraulics and Wall / Dam sections', (tester) async {
+    testWidgets('HomeScreen switches smoothly into Hydraulics, Wall / Dam, and Dark Mode via 3-dots menu', (tester) async {
+      var darkToggled = false;
       await tester.pumpWidget(
         CupertinoApp(
-          home: HomeScreen(isDark: false, onToggleTheme: () {}),
+          home: HomeScreen(
+            isDark: false,
+            onToggleTheme: () => darkToggled = true,
+          ),
         ),
       );
       await tester.pumpAndSettle();
 
+      // Switch to Hydraulics via 3-dots menu
+      await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));
+      await tester.pumpAndSettle();
+      expect(find.text('Switch to Dark Mode'), findsOneWidget);
       await tester.tap(find.text('Hydraulics'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Ogee Spillway Cross-Section'), findsOneWidget);
@@ -130,7 +166,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Undersluice Gate Flow'), findsOneWidget);
 
-      await tester.tap(find.text('Wall / Dam'));
+      // Switch to Wall / Dam Analysis via 3-dots menu
+      await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Wall / Dam Analysis'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Retaining Wall & Bearing'), findsOneWidget);
 
@@ -145,6 +184,28 @@ void main() {
       await tester.tap(find.text('Arch'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Concrete Arch Dam Plan'), findsOneWidget);
+
+      // Toggle Dark Mode from bottom of 3-dots menu
+      await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Switch to Dark Mode'));
+      await tester.pumpAndSettle();
+      expect(darkToggled, isTrue);
+
+      // Verify state retention: switching back to Hydraulics keeps Undersluice active
+      await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hydraulics'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Undersluice Gate Flow'), findsOneWidget);
+
+      // Verify Calculator & Tools opens full-page (no modal Done button)
+      await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Calculator & Tools'));
+      await tester.pumpAndSettle();
+      expect(find.text('Done'), findsNothing);
+      expect(find.text('S⇔D'), findsOneWidget);
     });
   });
 }

@@ -77,6 +77,7 @@ class RetainingWallInput {
     this.kh = 0.12, // horizontal seismic coefficient (base shear coeff)
     this.kv = 0.04, // vertical seismic coefficient
     this.includeSeismic = true,
+    this.includeDynamicHydro = true, // Westergaard dynamic hydrodynamic pressure
   });
 
   final WallType wallType;
@@ -110,6 +111,7 @@ class RetainingWallInput {
   final double kh;
   final double kv;
   final bool includeSeismic;
+  final bool includeDynamicHydro;
 
   double get baseWidth => toeProjection + stemBaseThick + heelProjection;
   double get totalHeight => stemHeight + raftStemThick;
@@ -146,6 +148,7 @@ class RetainingWallInput {
     double? kh,
     double? kv,
     bool? includeSeismic,
+    bool? includeDynamicHydro,
   }) =>
       RetainingWallInput(
         wallType: wallType ?? this.wallType,
@@ -179,6 +182,7 @@ class RetainingWallInput {
         kh: kh ?? this.kh,
         kv: kv ?? this.kv,
         includeSeismic: includeSeismic ?? this.includeSeismic,
+        includeDynamicHydro: includeDynamicHydro ?? this.includeDynamicHydro,
       );
 }
 
@@ -194,6 +198,7 @@ class RetainingWallResult {
     required this.passiveForce, // kN/m (resisting)
     required this.upliftForce, // kN/m
     required this.waterForce, // kN/m
+    required this.dynamicHydroForce, // Westergaard P_wd (kN/m)
     required this.seismicInertia, // kN/m
     required this.dynamicEarthInc, // ΔPae (kN/m)
     required this.resistingMoment, // kN·m/m about toe
@@ -223,6 +228,7 @@ class RetainingWallResult {
   final double passiveForce;
   final double upliftForce;
   final double waterForce;
+  final double dynamicHydroForce;
   final double seismicInertia;
   final double dynamicEarthInc;
   final double resistingMoment;
@@ -270,6 +276,7 @@ class GravityDamInput {
     this.kh = 0.12, // seismic base shear coefficient
     this.kv = 0.06,
     this.includeSeismic = true,
+    this.includeDynamicHydro = true, // Westergaard/Zanger dynamic hydro load
     this.allowableBearing = 1200.0, // kPa
   });
 
@@ -295,6 +302,7 @@ class GravityDamInput {
   final double kh;
   final double kv;
   final bool includeSeismic;
+  final bool includeDynamicHydro;
   final double allowableBearing;
 
   double get upstreamProj =>
@@ -326,6 +334,7 @@ class GravityDamInput {
     double? kh,
     double? kv,
     bool? includeSeismic,
+    bool? includeDynamicHydro,
     double? allowableBearing,
   }) =>
       GravityDamInput(
@@ -353,6 +362,7 @@ class GravityDamInput {
         kh: kh ?? this.kh,
         kv: kv ?? this.kv,
         includeSeismic: includeSeismic ?? this.includeSeismic,
+        includeDynamicHydro: includeDynamicHydro ?? this.includeDynamicHydro,
         allowableBearing: allowableBearing ?? this.allowableBearing,
       );
 }
@@ -368,6 +378,7 @@ class GravityDamResult {
     required this.waveForce, // kN/m
     required this.seismicBodyInertia, // kN/m
     required this.westergaardForce, // kN/m
+    this.zangerCm = 0.735, // Zanger/IS 1893 slope coeff
     required this.netVertical, // kN/m
     required this.netHorizontal, // kN/m
     required this.resistingMoment, // kN·m/m about toe
@@ -393,6 +404,7 @@ class GravityDamResult {
   final double waveForce;
   final double seismicBodyInertia;
   final double westergaardForce;
+  final double zangerCm;
   final double netVertical;
   final double netHorizontal;
   final double resistingMoment;
@@ -427,6 +439,7 @@ class EarthDamInput {
     this.permeabilityK = 1e-6, // m/s
     this.kh = 0.10, // seismic base shear coefficient
     this.includeSeismic = true,
+    this.includeDynamicHydro = true, // Zanger hydrodynamic on upstream slope
   });
 
   final double height;
@@ -441,6 +454,7 @@ class EarthDamInput {
   final double permeabilityK;
   final double kh;
   final bool includeSeismic;
+  final bool includeDynamicHydro;
 
   double get baseWidth => upstreamSlope * height + crestWidth + downstreamSlope * height;
 
@@ -457,6 +471,7 @@ class EarthDamInput {
     double? permeabilityK,
     double? kh,
     bool? includeSeismic,
+    bool? includeDynamicHydro,
   }) =>
       EarthDamInput(
         height: height ?? this.height,
@@ -471,6 +486,7 @@ class EarthDamInput {
         permeabilityK: permeabilityK ?? this.permeabilityK,
         kh: kh ?? this.kh,
         includeSeismic: includeSeismic ?? this.includeSeismic,
+        includeDynamicHydro: includeDynamicHydro ?? this.includeDynamicHydro,
       );
 }
 
@@ -481,6 +497,7 @@ class EarthDamResult {
     required this.phreaticFocusS, // Casagrande s (m)
     required this.areaPerMeter, // m²
     required this.weightPerMeter, // kN/m
+    this.dynamicHydroForce = 0.0, // Zanger P_hd on U/S slope (kN/m)
     required this.fosDownstreamSeepage,
     required this.fosUpstreamRapidDrawdown,
     required this.seismicSlopeAngleDeg,
@@ -492,6 +509,7 @@ class EarthDamResult {
   final double phreaticFocusS;
   final double areaPerMeter;
   final double weightPerMeter;
+  final double dynamicHydroForce;
   final double fosDownstreamSeepage;
   final double fosUpstreamRapidDrawdown;
   final double seismicSlopeAngleDeg;
@@ -515,6 +533,7 @@ class ArchDamInput {
     this.concreteStrengthFc = 35.0, // MPa
     this.kh = 0.15, // seismic base shear coefficient
     this.includeSeismic = true,
+    this.includeDynamicHydro = true, // Westergaard dynamic pressure
     this.archShareFactor = 0.70, // fraction of water load taken by arch action
   });
 
@@ -529,6 +548,7 @@ class ArchDamInput {
   final double concreteStrengthFc;
   final double kh;
   final bool includeSeismic;
+  final bool includeDynamicHydro;
   final double archShareFactor;
 
   ArchDamInput copyWith({
@@ -543,6 +563,7 @@ class ArchDamInput {
     double? concreteStrengthFc,
     double? kh,
     bool? includeSeismic,
+    bool? includeDynamicHydro,
     double? archShareFactor,
   }) =>
       ArchDamInput(
@@ -557,6 +578,7 @@ class ArchDamInput {
         concreteStrengthFc: concreteStrengthFc ?? this.concreteStrengthFc,
         kh: kh ?? this.kh,
         includeSeismic: includeSeismic ?? this.includeSeismic,
+        includeDynamicHydro: includeDynamicHydro ?? this.includeDynamicHydro,
         archShareFactor: archShareFactor ?? this.archShareFactor,
       );
 }
@@ -807,17 +829,22 @@ class WallDamSolver {
     final pSurcharge = ka * inp.surchargeQ * hTot;
     final pWater = 0.5 * _gammaW * hw * hw;
 
-    // Seismic driving forces
+    // Seismic driving forces (Mononobe-Okabe ΔPae, Westergaard dynamic hydro P_wd, wall inertia)
     final pDyn = inp.includeSeismic ? 0.5 * dKae * inp.soilGamma * hTot * hTot : 0.0;
+    final pDynHydro = (inp.includeSeismic && inp.includeDynamicHydro && hw > 1e-4)
+        ? (7.0 / 12.0) * kh * _gammaW * hw * hw
+        : 0.0;
     final fInertia = inp.includeSeismic ? kh * concWeight : 0.0;
     final yConc = concWeight > 1e-6 ? concMomentY / concWeight : hTot * 0.4;
 
-    final sumH = pDrySoil + pSubRect + pSubTri + pSurcharge + pWater + pDyn + fInertia;
+    final sumH =
+        pDrySoil + pSubRect + pSubTri + pSurcharge + pWater + pDynHydro + pDyn + fInertia;
     final sumMo = pDrySoil * (hw + hDry / 3.0) +
         pSubRect * (hw * 0.5) +
         pSubTri * (hw / 3.0) +
         pSurcharge * (hTot * 0.5) +
         pWater * (hw / 3.0) +
+        pDynHydro * (0.42 * hw) +
         pDyn * (0.6 * hTot) +
         fInertia * yConc;
 
@@ -855,8 +882,16 @@ class WallDamSolver {
     final pStemSoil = 0.5 * ka * inp.soilGamma * hs * hs;
     final pStemQ = ka * inp.surchargeQ * hs;
     final pStemDyn = inp.includeSeismic ? 0.5 * dKae * inp.soilGamma * hs * hs : 0.0;
-    final vStem = pStemSoil + pStemQ + pStemDyn;
-    final mCant = pStemSoil * (hs / 3.0) + pStemQ * (hs * 0.5) + pStemDyn * (0.6 * hs);
+    final hwStem = math.max(hw - tB0, 0.0);
+    final pStemDynHydro =
+        (inp.includeSeismic && inp.includeDynamicHydro && hwStem > 1e-4)
+            ? (7.0 / 12.0) * kh * _gammaW * hwStem * hwStem
+            : 0.0;
+    final vStem = pStemSoil + pStemQ + pStemDyn + pStemDynHydro;
+    final mCant = pStemSoil * (hs / 3.0) +
+        pStemQ * (hs * 0.5) +
+        pStemDyn * (0.6 * hs) +
+        pStemDynHydro * (0.42 * hwStem);
 
     // For counterfort walls, vertical slab spans horizontally between counterforts
     final pBaseIntensity = ka * (inp.soilGamma * hs + inp.surchargeQ);
@@ -884,7 +919,7 @@ class WallDamSolver {
     sb.writeln();
     sb.writeln('1. FORCES (per m length)');
     sb.writeln('   ΣV (down, net uplift) = ${effV.toStringAsFixed(1)} kN/m   (Uplift U=${uForce.toStringAsFixed(1)} kN/m)');
-    sb.writeln('   ΣH (driving)          = ${sumH.toStringAsFixed(1)} kN/m   (Water=${pWater.toStringAsFixed(1)}, ΔPae=${pDyn.toStringAsFixed(1)}, Inertia=${fInertia.toStringAsFixed(1)})');
+    sb.writeln('   ΣH (driving)          = ${sumH.toStringAsFixed(1)} kN/m   (Water=${pWater.toStringAsFixed(1)}, DynHydro=${pDynHydro.toStringAsFixed(1)}, ΔPae=${pDyn.toStringAsFixed(1)}, Inertia=${fInertia.toStringAsFixed(1)})');
     sb.writeln('   Passive Pp            = ${pPassive.toStringAsFixed(1)} kN/m');
     sb.writeln();
     sb.writeln('2. STABILITY CHECKS');
@@ -912,6 +947,7 @@ class WallDamSolver {
       passiveForce: pPassive,
       upliftForce: uForce,
       waterForce: pWater,
+      dynamicHydroForce: pDynHydro,
       seismicInertia: fInertia,
       dynamicEarthInc: pDyn,
       resistingMoment: mrTotal,
@@ -991,10 +1027,15 @@ class WallDamSolver {
     final pWave = inp.includeWave ? 2.0 * _gammaW * inp.waveHeight * inp.waveHeight : 0.0;
     final yWave = math.min(hw + 0.375 * inp.waveHeight, h);
 
-    // Seismic forces: dam inertia + Westergaard hydrodynamic pressure
+    // Seismic forces: dam inertia + Westergaard/Zanger hydrodynamic pressure
     final fSeisBody = inp.includeSeismic ? kh * wTotal : 0.0;
     final yBody = wTotal > 1e-6 ? mConcY / wTotal : h / 3.0;
-    final pWestergaard = inp.includeSeismic ? (7.0 / 12.0) * kh * _gammaW * hw * hw : 0.0;
+    // Zanger / IS 1893 upstream face inclination factor Cm = 0.735 * (1 - θu/90°)
+    final thetaUDeg = hUVar > 1e-6 ? _deg(math.atan(uProj / hUVar)) : 0.0;
+    final cm = 0.735 * (1.0 - (thetaUDeg / 90.0)).clamp(0.25, 1.0);
+    final pWestergaard = (inp.includeSeismic && inp.includeDynamicHydro)
+        ? 0.726 * cm * kh * _gammaW * hw * hw
+        : 0.0;
 
     // Uplift force & moment about toe (IS 6512 gallery reduction)
     var uForce = 0.0;
@@ -1027,7 +1068,7 @@ class WallDamSolver {
         pSilt * (inp.siltDepth / 3.0) +
         pWave * yWave +
         fSeisBody * yBody +
-        pWestergaard * (0.42 * hw) +
+        pWestergaard * (0.412 * hw) +
         uMo;
 
     final fosOT = moAll > 1e-6 ? mrAll / moAll : 99.9;
@@ -1055,7 +1096,7 @@ class WallDamSolver {
     sb.writeln('   Uplift U             = ${uForce.toStringAsFixed(0)} kN/m  (${inp.hasDrainageGallery ? 'w/ drainage gallery' : 'full triangular'})');
     sb.writeln('   Hydrostatic P_h / P_t= ${pHydro.toStringAsFixed(0)} / ${pTail.toStringAsFixed(0)} kN/m');
     sb.writeln('   Silt / Wave          = ${pSilt.toStringAsFixed(0)} / ${pWave.toStringAsFixed(0)} kN/m');
-    sb.writeln('   Seismic Body/Westerg = ${fSeisBody.toStringAsFixed(0)} / ${pWestergaard.toStringAsFixed(0)} kN/m');
+    sb.writeln('   Seismic Body/DynHydro= ${fSeisBody.toStringAsFixed(0)} / ${pWestergaard.toStringAsFixed(0)} kN/m (Cm=${cm.toStringAsFixed(3)})');
     sb.writeln();
     sb.writeln('2. STABILITY & STRESS CHECKS');
     sb.writeln('   FOS Overturning  = ${fosOT.toStringAsFixed(2)}');
@@ -1074,6 +1115,7 @@ class WallDamSolver {
       waveForce: pWave,
       seismicBodyInertia: fSeisBody,
       westergaardForce: pWestergaard,
+      zangerCm: cm,
       netVertical: netV,
       netHorizontal: netH,
       resistingMoment: mrAll,
@@ -1110,6 +1152,13 @@ class WallDamSolver {
     final seisAng = math.atan(kh);
     final phi = _rad(inp.phiDeg.clamp(5.0, 48.0));
 
+    // Zanger dynamic hydrodynamic load on sloping upstream face
+    final thetaUDeg = _deg(math.atan(mu)); // inclination from vertical
+    final cmEarth = 0.735 * (1.0 - (thetaUDeg / 90.0)).clamp(0.15, 1.0);
+    final pDynHydro = (inp.includeSeismic && inp.includeDynamicHydro)
+        ? 0.726 * cmEarth * kh * _gammaW * hw * hw
+        : 0.0;
+
     // Downstream steady seepage (approximate pore pressure ratio ru ~ 0.25)
     final betaD = math.atan(1.0 / md);
     const ruD = 0.25;
@@ -1135,9 +1184,10 @@ class WallDamSolver {
         '(U/S $mu:1, D/S $md:1)');
     sb.writeln('Water hw=${hw.toStringAsFixed(1)}m, k=${inp.permeabilityK.toStringAsExponential(2)} m/s, Seismic kh=${kh.toStringAsFixed(2)}');
     sb.writeln();
-    sb.writeln('1. CASAGRANDE SEEPAGE');
+    sb.writeln('1. CASAGRANDE SEEPAGE & DYNAMIC HYDRODYNAMIC LOAD');
     sb.writeln('   Basic parabola focus s = ${sFocus.toStringAsFixed(3)} m');
     sb.writeln('   Seepage q = k · s      = ${qSeep.toStringAsExponential(3)} m³/s/m (${(qSeep * 86400).toStringAsFixed(3)} m³/day/m)');
+    sb.writeln('   Dynamic Hydro P_hd     = ${pDynHydro.toStringAsFixed(1)} kN/m (Zanger Cm=${cmEarth.toStringAsFixed(3)})');
     sb.writeln();
     sb.writeln('2. PSEUDO-STATIC SLOPE STABILITY (Seismic θs = ${_deg(seisAng).toStringAsFixed(1)}°)');
     sb.writeln('   Downstream (steady seepage) : FOS = ${fosDs.toStringAsFixed(2)}');
@@ -1149,6 +1199,7 @@ class WallDamSolver {
       phreaticFocusS: sFocus,
       areaPerMeter: area,
       weightPerMeter: weight,
+      dynamicHydroForce: pDynHydro,
       fosDownstreamSeepage: fosDs,
       fosUpstreamRapidDrawdown: fosUs,
       seismicSlopeAngleDeg: _deg(seisAng),
@@ -1168,7 +1219,7 @@ class WallDamSolver {
 
     final hw = inp.waterDepth.clamp(0.1, h);
     final pHydro = _gammaW * hw; // kPa at base
-    final pSeis = inp.includeSeismic
+    final pSeis = (inp.includeSeismic && inp.includeDynamicHydro)
         ? (0.875 * inp.kh.clamp(0.0, 0.45) * _gammaW * hw) // Westergaard base intensity
         : 0.0;
     final pArch = (pHydro + pSeis) * inp.archShareFactor.clamp(0.1, 1.0);

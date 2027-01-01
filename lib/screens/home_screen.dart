@@ -26,6 +26,7 @@ import '../widgets/wall_dam_sheet.dart';
 
 enum _AppSection {
   structure('Structure'),
+  tools('Calculator & Tools'),
   hydraulics('Hydraulics'),
   wallDam('Wall / Dam');
 
@@ -383,30 +384,113 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openTools({ToolsTab initialTab = ToolsTab.calc}) {
+  void _openSectionMenu() {
     showCupertinoModalPopup<void>(
       context: context,
-      builder: (_) => SizedBox(
-        height: MediaQuery.of(context).size.height * 0.92,
-        child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          child: ToolsSheet(
-            initialTab: initialTab,
-            env: _mathEnv,
-            graphs: _graphs,
-            angleUnit: _angleUnit,
-            matrixA: _matrixA,
-            matrixB: _matrixB,
-            onEnvChanged: (next) => setState(() => _mathEnv = next),
-            onGraphsChanged: (next) => setState(() => _graphs = next),
-            onAngleUnitChanged: (next) => setState(() => _angleUnit = next),
-            onMatricesChanged: (a, b) => setState(() {
-              _matrixA = a;
-              _matrixB = b;
-            }),
+      builder: (sheetCtx) => CupertinoActionSheet(
+        title: const Text(
+          'gravity Modules',
+          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+        ),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(sheetCtx).pop();
+              setState(() => _section = _AppSection.structure);
+            },
+            child: _menuRow(
+              icon: CupertinoIcons.cube_box,
+              label: 'Structural Analysis',
+              active: _section == _AppSection.structure,
+            ),
           ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(sheetCtx).pop();
+              setState(() => _section = _AppSection.tools);
+            },
+            child: _menuRow(
+              icon: CupertinoIcons.number_square,
+              label: 'Calculator & Tools',
+              active: _section == _AppSection.tools,
+            ),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(sheetCtx).pop();
+              setState(() => _section = _AppSection.hydraulics);
+            },
+            child: _menuRow(
+              icon: CupertinoIcons.drop,
+              label: 'Hydraulics',
+              active: _section == _AppSection.hydraulics,
+            ),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(sheetCtx).pop();
+              setState(() => _section = _AppSection.wallDam);
+            },
+            child: _menuRow(
+              icon: CupertinoIcons.layers_alt,
+              label: 'Wall / Dam Analysis',
+              active: _section == _AppSection.wallDam,
+            ),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () {
+              Navigator.of(sheetCtx).pop();
+              widget.onToggleTheme();
+            },
+            child: _menuRow(
+              icon: widget.isDark
+                  ? CupertinoIcons.sun_max_fill
+                  : CupertinoIcons.moon_fill,
+              label: widget.isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+              active: false,
+              accent: widget.isDark ? AppColors.shear : AppColors.inkSecondary,
+            ),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.of(sheetCtx).pop(),
+          child: const Text('Cancel'),
         ),
       ),
+    );
+  }
+
+  Widget _menuRow({
+    required IconData icon,
+    required String label,
+    required bool active,
+    Color? accent,
+  }) {
+    final color = active ? AppColors.accent : (accent ?? AppColors.ink);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 19, color: color),
+        const SizedBox(width: 8),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            color: color,
+          ),
+        ),
+        if (active) ...[
+          const SizedBox(width: 6),
+          Icon(
+            CupertinoIcons.checkmark_alt,
+            size: 16,
+            color: AppColors.accent,
+          ),
+        ],
+      ],
     );
   }
 
@@ -427,44 +511,69 @@ class _HomeScreenState extends State<HomeScreen> {
       navigationBar: CupertinoNavigationBar(
         backgroundColor: AppColors.cardBg.withValues(alpha: 0.95),
         border: Border(bottom: BorderSide(color: AppColors.hairline)),
-        leading: CupertinoButton(
-          padding: EdgeInsets.zero,
-          onPressed: _openPresets,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                CupertinoIcons.cube_box,
-                size: 18,
-                color: AppColors.accent,
-              ),
-              const SizedBox(width: 5),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: isWide ? 220 : 108),
-                child: Text(
-                  _model.name,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.ink,
-                  ),
+        leading: _section == _AppSection.structure
+            ? CupertinoButton(
+                padding: EdgeInsets.zero,
+                onPressed: _openPresets,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      CupertinoIcons.cube_box,
+                      size: 18,
+                      color: AppColors.accent,
+                    ),
+                    const SizedBox(width: 5),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: isWide ? 240 : 128),
+                      child: Text(
+                        _model.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      CupertinoIcons.chevron_down,
+                      size: 13,
+                      color: AppColors.inkMuted,
+                    ),
+                  ],
                 ),
+              )
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    switch (_section) {
+                      _AppSection.tools => CupertinoIcons.number_square,
+                      _AppSection.hydraulics => CupertinoIcons.drop,
+                      _AppSection.wallDam => CupertinoIcons.layers_alt,
+                      _AppSection.structure => CupertinoIcons.cube_box,
+                    },
+                    size: 18,
+                    color: AppColors.accent,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    _section.label,
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ],
               ),
-              Icon(
-                CupertinoIcons.chevron_down,
-                size: 13,
-                color: AppColors.inkMuted,
-              ),
-            ],
-          ),
-        ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             // Unit toggle pill (SI / US)
             CupertinoButton(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
               minimumSize: Size.zero,
               color: AppColors.accentSoft,
               borderRadius: BorderRadius.circular(8),
@@ -484,84 +593,71 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
-            const SizedBox(width: 4),
-            // Scientific Calculator & Land Area Tools button
-            CupertinoButton(
-              padding: const EdgeInsets.all(5),
-              minimumSize: Size.zero,
-              onPressed: () => _openTools(),
-              child: Icon(
-                CupertinoIcons.number_square,
-                size: 19,
+            if (_section == _AppSection.structure) ...[
+              if (isWide) ...[
+                const SizedBox(width: 4),
+                CupertinoButton(
+                  padding: const EdgeInsets.all(5),
+                  minimumSize: Size.zero,
+                  onPressed: _undoStack.isEmpty ? null : _undo,
+                  child: const Icon(CupertinoIcons.arrow_uturn_left, size: 17),
+                ),
+                CupertinoButton(
+                  padding: const EdgeInsets.all(5),
+                  minimumSize: Size.zero,
+                  onPressed: _redoStack.isEmpty ? null : _redo,
+                  child: const Icon(CupertinoIcons.arrow_uturn_right, size: 17),
+                ),
+              ],
+              const SizedBox(width: 5),
+              // Step-by-step Solution & Full Text button (now clearly labeled on iPhone too!)
+              CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                minimumSize: Size.zero,
                 color: AppColors.accent,
-              ),
-            ),
-            // Light / Dark Mode toggle
-            CupertinoButton(
-              padding: const EdgeInsets.all(5),
-              minimumSize: Size.zero,
-              onPressed: widget.onToggleTheme,
-              child: Icon(
-                widget.isDark
-                    ? CupertinoIcons.sun_max_fill
-                    : CupertinoIcons.moon,
-                size: 18,
-                color: widget.isDark ? AppColors.shear : AppColors.inkSecondary,
-              ),
-            ),
-            if (isWide) ...[
-              const SizedBox(width: 2),
-              CupertinoButton(
-                padding: const EdgeInsets.all(5),
-                minimumSize: Size.zero,
-                onPressed: _undoStack.isEmpty ? null : _undo,
-                child: const Icon(CupertinoIcons.arrow_uturn_left, size: 17),
-              ),
-              CupertinoButton(
-                padding: const EdgeInsets.all(5),
-                minimumSize: Size.zero,
-                onPressed: _redoStack.isEmpty ? null : _redo,
-                child: const Icon(CupertinoIcons.arrow_uturn_right, size: 17),
-              ),
-            ],
-            const SizedBox(width: 4),
-            // Step-by-step Solution & Full Text button
-            CupertinoButton(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              minimumSize: Size.zero,
-              color: AppColors.accent,
-              borderRadius: BorderRadius.circular(8),
-              onPressed: _openSolution,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    CupertinoIcons.doc_text,
-                    size: 14,
-                    color: CupertinoColors.white,
-                  ),
-                  if (isWide) ...[
-                    const SizedBox(width: 5),
-                    const Text(
+                borderRadius: BorderRadius.circular(8),
+                onPressed: _openSolution,
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      CupertinoIcons.doc_text,
+                      size: 14,
+                      color: CupertinoColors.white,
+                    ),
+                    SizedBox(width: 4),
+                    Text(
                       'Solution',
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: CupertinoColors.white,
                       ),
                     ),
                   ],
-                ],
+                ),
               ),
-            ),
-            const SizedBox(width: 4),
+              const SizedBox(width: 4),
+              CupertinoButton(
+                padding: const EdgeInsets.all(5),
+                minimumSize: Size.zero,
+                onPressed: _openResults,
+                child: Icon(
+                  CupertinoIcons.table,
+                  size: 19,
+                  color: AppColors.accent,
+                ),
+              ),
+            ],
+            const SizedBox(width: 2),
+            // 3-dots module & theme menu (Analysis · Calculator · Hydraulics · Wall/Dam · Dark Mode)
             CupertinoButton(
               padding: const EdgeInsets.all(5),
               minimumSize: Size.zero,
-              onPressed: _openResults,
+              onPressed: _openSectionMenu,
               child: Icon(
-                CupertinoIcons.table,
-                size: 19,
+                CupertinoIcons.ellipsis_circle,
+                size: 21,
                 color: AppColors.accent,
               ),
             ),
@@ -569,54 +665,12 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
       child: SafeArea(
-        child: Column(
+        child: IndexedStack(
+          index: _section.index,
           children: [
-            // Fixed top module switcher bar (Structure | Hydraulics | Wall / Dam)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-              decoration: BoxDecoration(
-                color: AppColors.cardBg,
-                border: Border(bottom: BorderSide(color: AppColors.hairline)),
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 520),
-                  child: CupertinoSlidingSegmentedControl<_AppSection>(
-                    backgroundColor: AppColors.subtleFill,
-                    thumbColor: AppColors.cardBg,
-                    groupValue: _section,
-                    children: {
-                      for (final sec in _AppSection.values)
-                        sec: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Text(
-                            sec.label,
-                            maxLines: 1,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: _section == sec
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: _section == sec
-                                  ? AppColors.accent
-                                  : AppColors.inkSecondary,
-                            ),
-                          ),
-                        ),
-                    },
-                    onValueChanged: (v) {
-                      if (v != null) setState(() => _section = v);
-                    },
-                  ),
-                ),
-              ),
-            ),
-            if (_section == _AppSection.hydraulics)
-              const Expanded(child: HydraulicsView())
-            else if (_section == _AppSection.wallDam)
-              const Expanded(child: WallDamView())
-            else ...[
+            // 0: Structural Analysis (retains model, zoom/pan, diagrams, undo)
+            Column(
+              children: [
             // Fixed top diagram mode bar (never zooms or pans)
             Container(
               width: double.infinity,
@@ -1044,7 +1098,28 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
-            ],
+              ],
+            ),
+            // 1: Calculator & Tools (full-page, retains Calc/Graph/Defs/Matrix/Land state)
+            ToolsSheet(
+              embedded: true,
+              env: _mathEnv,
+              graphs: _graphs,
+              angleUnit: _angleUnit,
+              matrixA: _matrixA,
+              matrixB: _matrixB,
+              onEnvChanged: (next) => setState(() => _mathEnv = next),
+              onGraphsChanged: (next) => setState(() => _graphs = next),
+              onAngleUnitChanged: (next) => setState(() => _angleUnit = next),
+              onMatricesChanged: (a, b) => setState(() {
+                _matrixA = a;
+                _matrixB = b;
+              }),
+            ),
+            // 2: Hydraulics (full-page, retains Ogee Weir & Undersluice state)
+            const HydraulicsView(),
+            // 3: Wall / Dam Analysis (full-page, retains Wall, Gravity, Earth & Arch state)
+            const WallDamView(),
           ],
         ),
       ),

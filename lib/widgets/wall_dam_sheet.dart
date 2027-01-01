@@ -257,11 +257,13 @@ class _WallDamViewState extends State<WallDamView> {
         ]),
         _Toggle('Include Uplift Pressure', _wall.includeUplift, (v) => setState(() => _wall = _wall.copyWith(includeUplift: v))),
         _Toggle('Include Seismic (Mononobe–Okabe)', _wall.includeSeismic, (v) => setState(() => _wall = _wall.copyWith(includeSeismic: v))),
-        if (_wall.includeSeismic)
+        if (_wall.includeSeismic) ...[
           _Row([
             _Num('Base Shear Coeff kh', _wall.kh, (v) => setState(() => _wall = _wall.copyWith(kh: v))),
             _Num('Vertical Coeff kv', _wall.kv, (v) => setState(() => _wall = _wall.copyWith(kv: v))),
           ]),
+          _Toggle('Dynamic Hydrodynamic (Westergaard P_wd)', _wall.includeDynamicHydro, (v) => setState(() => _wall = _wall.copyWith(includeDynamicHydro: v))),
+        ],
         _Toggle('Include Passive (Toe)', _wall.includePassive, (v) => setState(() => _wall = _wall.copyWith(includePassive: v))),
         if (_wall.includePassive)
           _Row([
@@ -294,7 +296,7 @@ class _WallDamViewState extends State<WallDamView> {
       _CheckRow([
         _StatusKpi('σ_toe', '${res.sigmaToe.toStringAsFixed(0)} kPa', res.sigmaToe <= _grav.allowableBearing),
         _StatusKpi('σ_heel', '${res.sigmaHeel.toStringAsFixed(0)} kPa', res.noTensionOk),
-        _StatusKpi('Seismic P_hd', '${res.westergaardForce.toStringAsFixed(0)} kN', true),
+        _StatusKpi('DynHydro P_hd', '${res.westergaardForce.toStringAsFixed(0)} kN', true),
       ]),
       const SizedBox(height: 12),
       _SectionCard('MONOLITH GEOMETRY (CONSTANT TOP → BATTER)', [
@@ -323,12 +325,14 @@ class _WallDamViewState extends State<WallDamView> {
         if (_grav.includeUplift)
           _Toggle('Drainage Gallery (IS 6512)', _grav.hasDrainageGallery, (v) => setState(() => _grav = _grav.copyWith(hasDrainageGallery: v))),
         _Toggle('Wave Pressure', _grav.includeWave, (v) => setState(() => _grav = _grav.copyWith(includeWave: v))),
-        _Toggle('Seismic (Body + Westergaard)', _grav.includeSeismic, (v) => setState(() => _grav = _grav.copyWith(includeSeismic: v))),
-        if (_grav.includeSeismic)
+        _Toggle('Seismic Body Inertia', _grav.includeSeismic, (v) => setState(() => _grav = _grav.copyWith(includeSeismic: v))),
+        if (_grav.includeSeismic) ...[
           _Row([
             _Num('Base Shear Coeff kh', _grav.kh, (v) => setState(() => _grav = _grav.copyWith(kh: v))),
             _Num('Vertical Coeff kv', _grav.kv, (v) => setState(() => _grav = _grav.copyWith(kv: v))),
           ]),
+          _Toggle('Dynamic Hydro (Westergaard/Zanger)', _grav.includeDynamicHydro, (v) => setState(() => _grav = _grav.copyWith(includeDynamicHydro: v))),
+        ],
       ]),
     ];
   }
@@ -350,7 +354,7 @@ class _WallDamViewState extends State<WallDamView> {
       _CheckRow([
         _StatusKpi('FOS D/S', res.fosDownstreamSeepage.toStringAsFixed(2), res.fosDownstreamSeepage >= 1.2),
         _StatusKpi('FOS U/S', res.fosUpstreamRapidDrawdown.toStringAsFixed(2), res.fosUpstreamRapidDrawdown >= 1.15),
-        _StatusKpi('Seepage q', '${(res.seepagePerMeter * 86400).toStringAsFixed(2)} m³/d', true),
+        _StatusKpi('P_hd', '${res.dynamicHydroForce.toStringAsFixed(0)} kN/m', true),
       ]),
       const SizedBox(height: 12),
       _SectionCard('EMBANKMENT GEOMETRY & SOIL', [
@@ -369,10 +373,12 @@ class _WallDamViewState extends State<WallDamView> {
           _Num('γ_sat (kN/m³)', _earth.gammaSat, (v) => setState(() => _earth = _earth.copyWith(gammaSat: v))),
         ]),
         _Toggle('Seismic Pseudo-Static', _earth.includeSeismic, (v) => setState(() => _earth = _earth.copyWith(includeSeismic: v))),
-        if (_earth.includeSeismic)
+        if (_earth.includeSeismic) ...[
           _Row([
             _Num('Base Shear Coeff kh', _earth.kh, (v) => setState(() => _earth = _earth.copyWith(kh: v))),
           ]),
+          _Toggle('Dynamic Hydro (Zanger P_hd)', _earth.includeDynamicHydro, (v) => setState(() => _earth = _earth.copyWith(includeDynamicHydro: v))),
+        ],
       ]),
     ];
   }
@@ -394,7 +400,7 @@ class _WallDamViewState extends State<WallDamView> {
       _CheckRow([
         _StatusKpi('Thin σ_h', '${res.thinHoopStressMpa.toStringAsFixed(2)} MPa', res.thinHoopStressMpa <= res.allowableStressMpa),
         _StatusKpi('Lamé σ_max', '${res.thickHoopStressMpa.toStringAsFixed(2)} MPa', res.stressOk),
-        _StatusKpi('Req t_min', '${res.requiredMinThick.toStringAsFixed(2)} m', _arch.baseThick >= res.requiredMinThick),
+        _StatusKpi('p_hd', '${res.seismicDynamicPressure.toStringAsFixed(1)} kPa', true),
       ]),
       const SizedBox(height: 12),
       _SectionCard('ARCH GEOMETRY & SEISMIC COEFF kh', [
@@ -413,11 +419,13 @@ class _WallDamViewState extends State<WallDamView> {
           _Num('f\'c (MPa)', _arch.concreteStrengthFc, (v) => setState(() => _arch = _arch.copyWith(concreteStrengthFc: v))),
           _Num('Arch Share', _arch.archShareFactor, (v) => setState(() => _arch = _arch.copyWith(archShareFactor: v))),
         ]),
-        _Toggle('Seismic (Westergaard)', _arch.includeSeismic, (v) => setState(() => _arch = _arch.copyWith(includeSeismic: v))),
-        if (_arch.includeSeismic)
+        _Toggle('Seismic Loads', _arch.includeSeismic, (v) => setState(() => _arch = _arch.copyWith(includeSeismic: v))),
+        if (_arch.includeSeismic) ...[
           _Row([
             _Num('Base Shear Coeff kh', _arch.kh, (v) => setState(() => _arch = _arch.copyWith(kh: v))),
           ]),
+          _Toggle('Dynamic Hydro (Westergaard)', _arch.includeDynamicHydro, (v) => setState(() => _arch = _arch.copyWith(includeDynamicHydro: v))),
+        ],
       ]),
     ];
   }
@@ -575,6 +583,33 @@ class _GravityDamPainter extends CustomPainter {
       Rect.fromLTRB(10, p(0, input.waterDepth).dy, p(uP, 0).dx + 6, baseY),
       Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.25),
     );
+    // Parabolic Westergaard / Zanger dynamic hydrodynamic pressure curve
+    if (result.westergaardForce > 0.1 && input.waterDepth > 0.2) {
+      final wTopY = p(0, input.waterDepth).dy;
+      final heelX = p(0, 0).dx;
+      final hydroEnv = Path()..moveTo(heelX, wTopY);
+      const segs = 16;
+      for (var i = 0; i <= segs; i++) {
+        final t = i / segs; // 0 at surface, 1 at base
+        final yy = wTopY + t * (baseY - wTopY);
+        final offX = 28.0 * math.sqrt(t); // Westergaard parabola p(y) ~ sqrt(y/hw)
+        hydroEnv.lineTo(heelX - offX, yy);
+      }
+      hydroEnv
+        ..lineTo(heelX, baseY)
+        ..close();
+      canvas.drawPath(
+        hydroEnv,
+        Paint()..color = const Color(0xFF06B6D4).withValues(alpha: 0.26),
+      );
+      canvas.drawPath(
+        hydroEnv,
+        Paint()
+          ..color = const Color(0xFF0891B2)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6,
+      );
+    }
     // Tailwater
     if (input.tailwaterDepth > 0.1) {
       canvas.drawRect(
