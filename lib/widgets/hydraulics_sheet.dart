@@ -143,12 +143,13 @@ class _HydraulicsViewState extends State<HydraulicsView> {
   }
 
   List<Widget> _buildOgee(OgeeWeirResult res) {
+    final sb = res.stillingBasin;
     return [
       _DiagramCard(
-        title: 'Ogee Spillway Cross-Section (WES Profile)',
+        title: 'Ogee Spillway & ${sb.type.shortLabel} Basin',
         trailing: 'Q = ${res.discharge.toStringAsFixed(1)} m³/s',
         child: SizedBox(
-          height: 175,
+          height: 190,
           child: CustomPaint(
             painter: _OgeePainter(input: _ogee, result: res),
           ),
@@ -157,41 +158,63 @@ class _HydraulicsViewState extends State<HydraulicsView> {
       const SizedBox(height: 10),
       _KpiRow([
         _Kpi('Discharge Q', '${res.discharge.toStringAsFixed(1)} m³/s', AppColors.accent),
-        _Kpi('Unit q', '${res.unitDischarge.toStringAsFixed(2)} m²/s', AppColors.deformed),
+        _Kpi(
+          _ogee.solveMode == OgeeSolveMode.givenDischarge ? 'Req. Head H' : 'Eff. He',
+          '${(_ogee.solveMode == OgeeSolveMode.givenDischarge ? res.actualHeadUsed : res.effectiveHead).toStringAsFixed(2)} m',
+          AppColors.deformed,
+        ),
         _Kpi('Coeff C', res.dischargeCoeff.toStringAsFixed(3), AppColors.success),
       ]),
       const SizedBox(height: 8),
       _KpiRow([
-        _Kpi('Eff. He', '${res.effectiveHead.toStringAsFixed(2)} m', AppColors.accent),
-        _Kpi('Fr₁ (Toe)', res.froudeToe.toStringAsFixed(2), AppColors.moment),
-        _Kpi('Conj. y₂', '${res.conjugateDepth.toStringAsFixed(2)} m', AppColors.load),
+        _Kpi('Fr₁ (Basin)', res.froudeToe.toStringAsFixed(2), AppColors.moment),
+        _Kpi('V₁ (Toe)', '${res.toeVelocity.toStringAsFixed(1)} m/s', AppColors.load),
+        _Kpi('Conj. y₂', '${res.conjugateDepth.toStringAsFixed(2)} m', AppColors.accent),
       ]),
-      const SizedBox(height: 8),
-      Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: AppColors.accentSoft,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(
-          'Stilling Basin: ${res.basinRecommendation}',
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
-            color: AppColors.accent,
-          ),
-        ),
-      ),
       const SizedBox(height: 12),
       _InputCard(
-        title: 'OGEE SPILLWAY PARAMETERS (SI)',
+        title: 'SPILLWAY DISCHARGE & CREST (SI)',
         children: [
+          CupertinoSlidingSegmentedControl<OgeeSolveMode>(
+            groupValue: _ogee.solveMode,
+            backgroundColor: AppColors.subtleFill,
+            thumbColor: AppColors.cardBg,
+            children: {
+              for (final m in OgeeSolveMode.values)
+                m: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Text(
+                    m.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _ogee.solveMode == m ? AppColors.accent : AppColors.inkSecondary,
+                    ),
+                  ),
+                ),
+            },
+            onValueChanged: (v) {
+              if (v != null) setState(() => _ogee = _ogee.copyWith(solveMode: v));
+            },
+          ),
+          const SizedBox(height: 10),
           _FieldRow([
+            if (_ogee.solveMode == OgeeSolveMode.givenDischarge)
+              _NumInput(
+                'Discharge Q (m³/s)',
+                _ogee.designDischarge,
+                (v) => setState(() => _ogee = _ogee.copyWith(designDischarge: v)),
+              )
+            else
+              _NumInput(
+                'Actual H (m)',
+                _ogee.actualHead,
+                (v) => setState(() => _ogee = _ogee.copyWith(actualHead: v)),
+              ),
             _NumInput('Crest L (m)', _ogee.crestLength, (v) => setState(() => _ogee = _ogee.copyWith(crestLength: v))),
-            _NumInput('Design Hd (m)', _ogee.designHead, (v) => setState(() => _ogee = _ogee.copyWith(designHead: v))),
           ]),
           _FieldRow([
-            _NumInput('Actual H (m)', _ogee.actualHead, (v) => setState(() => _ogee = _ogee.copyWith(actualHead: v))),
+            _NumInput('Design Hd (m)', _ogee.designHead, (v) => setState(() => _ogee = _ogee.copyWith(designHead: v))),
             _NumInput('Height P (m)', _ogee.approachHeight, (v) => setState(() => _ogee = _ogee.copyWith(approachHeight: v))),
           ]),
           _FieldRow([
@@ -200,10 +223,9 @@ class _HydraulicsViewState extends State<HydraulicsView> {
             _NumInput('Ka', _ogee.abutmentCoeff, (v) => setState(() => _ogee = _ogee.copyWith(abutmentCoeff: v))),
           ]),
           _FieldRow([
-            _NumInput('Tailwater yt (m)', _ogee.tailwaterDepth, (v) => setState(() => _ogee = _ogee.copyWith(tailwaterDepth: v))),
             _NumInput('Subm. hd (m)', _ogee.submergedDrop, (v) => setState(() => _ogee = _ogee.copyWith(submergedDrop: v))),
           ]),
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -230,9 +252,11 @@ class _HydraulicsViewState extends State<HydraulicsView> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Include Approach Velocity Head (V₀²/2g)',
-                style: TextStyle(fontSize: 12, color: AppColors.ink),
+              Expanded(
+                child: Text(
+                  'Include Approach Velocity Head (V₀²/2g)',
+                  style: TextStyle(fontSize: 12, color: AppColors.ink),
+                ),
               ),
               CupertinoSwitch(
                 value: _ogee.includeVelocityHead,
@@ -242,16 +266,92 @@ class _HydraulicsViewState extends State<HydraulicsView> {
           ),
         ],
       ),
+      const SizedBox(height: 10),
+      _InputCard(
+        title: 'STILLING BASIN DESIGN (USBR TYPE I / II / III)',
+        children: [
+          CupertinoSlidingSegmentedControl<StillingBasinType>(
+            groupValue: _ogee.basinType,
+            backgroundColor: AppColors.subtleFill,
+            thumbColor: AppColors.cardBg,
+            children: {
+              for (final t in StillingBasinType.values)
+                t: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Text(
+                    t.shortLabel,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _ogee.basinType == t ? AppColors.accent : AppColors.inkSecondary,
+                    ),
+                  ),
+                ),
+            },
+            onValueChanged: (v) {
+              if (v != null) setState(() => _ogee = _ogee.copyWith(basinType: v));
+            },
+          ),
+          const SizedBox(height: 10),
+          _FieldRow([
+            _NumInput(
+              'River Bed EL (m)',
+              _ogee.riverBedElev,
+              (v) => setState(() => _ogee = _ogee.copyWith(riverBedElev: v)),
+            ),
+            _NumInput(
+              'Tailwater yt (m)',
+              _ogee.tailwaterDepth,
+              (v) => setState(() => _ogee = _ogee.copyWith(tailwaterDepth: v)),
+            ),
+          ]),
+          _KpiRow([
+            _Kpi('Basin Bed EL', '${sb.basinBedElev.toStringAsFixed(2)} m', AppColors.deformed),
+            _Kpi('Depress d', '${sb.depressionDepth.toStringAsFixed(2)} m', sb.depressionDepth > 0 ? AppColors.load : AppColors.success),
+            _Kpi('Length L_B', '${sb.basinLength.toStringAsFixed(1)} m', AppColors.accent),
+          ]),
+          if (sb.chuteBlockHeight > 0 || sb.baffleHeight > 0 || sb.endSillHeight > 0) ...[
+            const SizedBox(height: 8),
+            _KpiRow([
+              if (sb.chuteBlockHeight > 0)
+                _Kpi('Chute h₁', '${sb.chuteBlockHeight.toStringAsFixed(2)} m', AppColors.inkSecondary),
+              if (sb.baffleHeight > 0)
+                _Kpi('Baffle h₃', '${sb.baffleHeight.toStringAsFixed(2)} m', AppColors.moment),
+              if (sb.endSillHeight > 0)
+                _Kpi(sb.type == StillingBasinType.type2 ? 'Dent Sill' : 'End Sill', '${sb.endSillHeight.toStringAsFixed(2)} m', AppColors.success),
+            ]),
+          ],
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: sb.note.isNotEmpty ? AppColors.warningBg : AppColors.accentSoft,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Text(
+              sb.note.isNotEmpty
+                  ? '⚠ ${sb.note}'
+                  : 'Auto Rec: ${res.basinRecommendation}',
+              style: TextStyle(
+                fontSize: 11.2,
+                fontWeight: FontWeight.w700,
+                color: sb.note.isNotEmpty ? AppColors.warningText : AppColors.accent,
+              ),
+            ),
+          ),
+        ],
+      ),
     ];
   }
 
   List<Widget> _buildUndersluice(UndersluiceResult res) {
+    const presets = <double>[0, 10, 20, 50, 75, 100];
     return [
       _DiagramCard(
-        title: 'Undersluice Gate Flow (${res.isSubmerged ? 'SUBMERGED' : 'FREE FLOW'})',
+        title: 'Undersluice (${res.regimeLabel})',
         trailing: 'Q = ${res.discharge.toStringAsFixed(1)} m³/s',
         child: SizedBox(
-          height: 175,
+          height: 185,
           child: CustomPaint(
             painter: _UndersluicePainter(input: _sluice, result: res),
           ),
@@ -260,8 +360,8 @@ class _HydraulicsViewState extends State<HydraulicsView> {
       const SizedBox(height: 10),
       _KpiRow([
         _Kpi('Total Q', '${res.discharge.toStringAsFixed(1)} m³/s', AppColors.accent),
-        _Kpi('Regime', res.isSubmerged ? 'Submerged' : 'Free', res.isSubmerged ? AppColors.moment : AppColors.success),
-        _Kpi('Cd', res.dischargeCoeff.toStringAsFixed(3), AppColors.deformed),
+        _Kpi('Total L', '${res.totalLength.toStringAsFixed(1)} m', AppColors.deformed),
+        _Kpi('Open a', '${res.effectiveOpening.toStringAsFixed(2)} m', AppColors.success),
       ]),
       const SizedBox(height: 8),
       _KpiRow([
@@ -271,14 +371,48 @@ class _HydraulicsViewState extends State<HydraulicsView> {
       ]),
       const SizedBox(height: 12),
       _InputCard(
-        title: 'UNDERSLUICE PARAMETERS (SI)',
+        title: 'UNDERSLUICE LENGTH, HEIGHT & OPENING %',
         children: [
           _FieldRow([
-            _NumInput('Bay Width b (m)', _sluice.bayWidth, (v) => setState(() => _sluice = _sluice.copyWith(bayWidth: v))),
+            _NumInput('Bay Length b (m)', _sluice.bayWidth, (v) => setState(() => _sluice = _sluice.copyWith(bayWidth: v))),
             _NumInput('Bays n', _sluice.numBays.toDouble(), (v) => setState(() => _sluice = _sluice.copyWith(numBays: v.round().clamp(1, 30)))),
+            _NumInput('Height h_g (m)', _sluice.gateHeight, (v) => setState(() => _sluice = _sluice.copyWith(gateHeight: v))),
           ]),
+          Text(
+            'Gate Opening Preset (${_sluice.openingPercent.toStringAsFixed(0)}%  →  a = ${res.effectiveOpening.toStringAsFixed(2)} m)',
+            style: TextStyle(fontSize: 10.6, fontWeight: FontWeight.w700, color: AppColors.inkSecondary),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: presets.map((pct) {
+              final active = (_sluice.openingPercent - pct).abs() < 0.5;
+              final label = pct == 100 ? 'Whole' : '${pct.toInt()}%';
+              return CupertinoButton(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                minimumSize: Size.zero,
+                color: active ? AppColors.accent : AppColors.subtleFill,
+                borderRadius: BorderRadius.circular(8),
+                onPressed: () => setState(() => _sluice = _sluice.copyWith(openingPercent: pct)),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: active ? CupertinoColors.white : AppColors.inkSecondary,
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 8),
           _FieldRow([
-            _NumInput('Gate Open a (m)', _sluice.gateOpening, (v) => setState(() => _sluice = _sluice.copyWith(gateOpening: v))),
+            _NumInput(
+              'Custom Open (%)',
+              _sluice.openingPercent,
+              (v) => setState(() => _sluice = _sluice.copyWith(openingPercent: v.clamp(0.0, 100.0))),
+            ),
             _NumInput('U/S Depth y₁ (m)', _sluice.upstreamDepth, (v) => setState(() => _sluice = _sluice.copyWith(upstreamDepth: v))),
           ]),
           _FieldRow([
@@ -303,20 +437,28 @@ class _OgeePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final floorY = size.height - 22.0;
+    final sb = result.stillingBasin;
     final topPad = 24.0;
+    final botPad = 22.0;
     final p = math.max(input.approachHeight, 1.0);
-    final hTotal = p + result.effectiveHead;
-    final scaleY = (floorY - topPad) / math.max(hTotal, 1.0);
-    final crestY = floorY - p * scaleY;
-    final crestX = size.width * 0.28;
-    final scaleX = math.min(scaleY * 1.15, (size.width * 0.50) / math.max(result.profile.last.x, 1.0));
+    final hHead = result.actualHeadUsed;
+    final dep = sb.depressionDepth;
+    final maxDepShow = math.min(dep, p * 0.45);
+    final hTotal = p + math.max(hHead, 0.5) + maxDepShow;
+    final scaleY = (size.height - topPad - botPad) / math.max(hTotal, 1.0);
+    final riverBedY = size.height - botPad - maxDepShow * scaleY;
+    final basinY = riverBedY + maxDepShow * scaleY;
+    final crestY = riverBedY - p * scaleY;
+    final crestX = size.width * 0.24;
+    final toeX = size.width * 0.48;
+    final basinEndX = size.width * 0.84;
+    final riseEndX = dep > 0.02 ? size.width * 0.92 : basinEndX;
 
     // Upstream reservoir water
-    final usWaterY = crestY - input.actualHead * scaleY;
+    final usWaterY = (crestY - hHead * scaleY).clamp(topPad - 6, riverBedY);
     canvas.drawRect(
-      Rect.fromLTRB(8, usWaterY, crestX + 4, floorY),
-      Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.25),
+      Rect.fromLTRB(8, usWaterY, crestX + 4, riverBedY),
+      Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.24),
     );
     canvas.drawLine(
       Offset(8, usWaterY),
@@ -326,33 +468,45 @@ class _OgeePainter extends CustomPainter {
         ..strokeWidth = 2.0,
     );
 
-    // Concrete Ogee body
-    final body = Path()..moveTo(crestX - 18, floorY);
+    // Concrete Ogee body (extends down to depressed basin floor)
+    final body = Path()..moveTo(crestX - 18, riverBedY);
     body.lineTo(crestX - 12, crestY + 4);
     body.quadraticBezierTo(crestX - 6, crestY, crestX, crestY);
+    final lastProf = result.profile.last;
     for (final pt in result.profile) {
-      body.lineTo(crestX + pt.x * scaleX, (crestY - pt.y * scaleY).clamp(crestY, floorY));
+      final frac = pt.x / math.max(lastProf.x, 1e-6);
+      final px = crestX + frac * (toeX - crestX);
+      final py = (crestY - (pt.y / math.max(-lastProf.y, 1e-6)) * (basinY - crestY))
+          .clamp(crestY, basinY);
+      body.lineTo(px, py);
     }
-    body.lineTo(crestX + result.profile.last.x * scaleX, floorY);
+    body.lineTo(toeX, basinY);
+    body.lineTo(crestX - 18, basinY);
     body.close();
 
-    // Flowing nappe over crest
+    // Downstream tailwater in basin + river
+    final twY = (riverBedY - input.tailwaterDepth * scaleY).clamp(topPad, riverBedY - 3);
     final nappe = Path()..moveTo(crestX, usWaterY);
     for (final pt in result.profile) {
-      final wx = crestX + pt.x * scaleX;
-      final sy = (crestY - pt.y * scaleY).clamp(crestY, floorY);
-      final thick = (input.actualHead * scaleY * (0.72 - 0.55 * (pt.x / math.max(result.profile.last.x, 1.0)))).clamp(4.0, 32.0);
-      nappe.lineTo(wx, sy - thick);
+      final frac = pt.x / math.max(lastProf.x, 1e-6);
+      final px = crestX + frac * (toeX - crestX);
+      final sy = (crestY - (pt.y / math.max(-lastProf.y, 1e-6)) * (basinY - crestY))
+          .clamp(crestY, basinY);
+      final thick = (hHead * scaleY * (0.72 - 0.50 * frac)).clamp(4.0, 26.0);
+      nappe.lineTo(px, sy - thick);
     }
-    final lastX = crestX + result.profile.last.x * scaleX;
-    final twY = (floorY - input.tailwaterDepth * scaleY).clamp(topPad, floorY - 4);
-    nappe.lineTo(size.width - 8, twY);
-    nappe.lineTo(size.width - 8, floorY);
-    nappe.lineTo(lastX, floorY);
-    nappe.close();
-    canvas.drawPath(nappe, Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.30));
+    nappe
+      ..lineTo(toeX + 18, basinY - (sb.toeDepth * scaleY).clamp(4.0, 14.0))
+      ..lineTo(toeX + 42, twY)
+      ..lineTo(size.width - 8, twY)
+      ..lineTo(size.width - 8, riverBedY)
+      ..lineTo(riseEndX, riverBedY)
+      ..lineTo(basinEndX, basinY)
+      ..lineTo(toeX, basinY)
+      ..close();
+    canvas.drawPath(nappe, Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.28));
     canvas.drawLine(
-      Offset(lastX, twY),
+      Offset(toeX + 38, twY),
       Offset(size.width - 8, twY),
       Paint()
         ..color = const Color(0xFF0284C7)
@@ -365,26 +519,79 @@ class _OgeePainter extends CustomPainter {
       Paint()
         ..color = AppColors.memberInk
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0,
+        ..strokeWidth = 1.9,
     );
 
-    // Apron floor
-    canvas.drawLine(
-      Offset(8, floorY),
-      Offset(size.width - 8, floorY),
+    // Dashed natural river bed elevation reference line
+    final dashPaint = Paint()
+      ..color = const Color(0xFF92400E).withValues(alpha: 0.7)
+      ..strokeWidth = 1.2;
+    for (var dx = toeX; dx < basinEndX; dx += 8) {
+      canvas.drawLine(Offset(dx, riverBedY), Offset(math.min(dx + 4, basinEndX), riverBedY), dashPaint);
+    }
+
+    // Stilling basin concrete apron + rising exit slope back to river bed
+    final apron = Path()
+      ..moveTo(8, riverBedY)
+      ..lineTo(crestX - 18, riverBedY)
+      ..moveTo(toeX, basinY)
+      ..lineTo(basinEndX, basinY)
+      ..lineTo(riseEndX, riverBedY)
+      ..lineTo(size.width - 8, riverBedY);
+    canvas.drawPath(
+      apron,
       Paint()
         ..color = AppColors.ink
+        ..style = PaintingStyle.stroke
         ..strokeWidth = 2.4,
     );
 
-    _label(canvas, 'H=${input.actualHead.toStringAsFixed(1)}m', Offset(18, usWaterY - 14), const Color(0xFF0284C7));
-    _label(canvas, 'P=${input.approachHeight.toStringAsFixed(1)}m', Offset(18, (crestY + floorY) * 0.5), AppColors.ink);
-    _label(canvas, 'yt=${input.tailwaterDepth.toStringAsFixed(1)}m', Offset(size.width - 62, twY - 14), const Color(0xFF0284C7));
+    // USBR Stilling basin appurtenances (chute blocks, baffle piers, end sill)
+    final blockPaint = Paint()..color = AppColors.memberInk;
+    if (sb.chuteBlockHeight > 0) {
+      final bh = (sb.chuteBlockHeight * scaleY).clamp(5.0, 12.0);
+      canvas.drawRect(Rect.fromLTRB(toeX, basinY - bh, toeX + 6, basinY), blockPaint);
+    }
+    if (sb.baffleHeight > 0) {
+      final bx = toeX + (basinEndX - toeX) * 0.42;
+      final bh = (sb.baffleHeight * scaleY).clamp(7.0, 15.0);
+      final bp = Path()
+        ..moveTo(bx, basinY)
+        ..lineTo(bx, basinY - bh)
+        ..lineTo(bx + 5, basinY - bh)
+        ..lineTo(bx + 9, basinY)
+        ..close();
+      canvas.drawPath(bp, blockPaint);
+    }
+    if (sb.endSillHeight > 0) {
+      final sh = (sb.endSillHeight * scaleY).clamp(5.0, 12.0);
+      canvas.drawRect(Rect.fromLTRB(basinEndX - 6, basinY - sh, basinEndX, basinY), blockPaint);
+    }
+
+    _label(canvas, 'H=${hHead.toStringAsFixed(1)}m', Offset(12, usWaterY - 13), const Color(0xFF0284C7));
+    _label(canvas, 'P=${input.approachHeight.toStringAsFixed(1)}m', Offset(12, (crestY + riverBedY) * 0.5), AppColors.ink);
+    _label(canvas, 'EL ${input.riverBedElev.toStringAsFixed(1)}', Offset(size.width - 54, riverBedY + 4), const Color(0xFF92400E));
+    _label(canvas, 'yt=${input.tailwaterDepth.toStringAsFixed(1)}m', Offset(size.width - 58, twY - 13), const Color(0xFF0284C7));
+    if (dep > 0.02) {
+      _label(
+        canvas,
+        '${sb.type.shortLabel}  d=${dep.toStringAsFixed(2)}m  L=${sb.basinLength.toStringAsFixed(1)}m',
+        Offset(toeX + 4, basinY + 4),
+        AppColors.accent,
+      );
+    } else {
+      _label(
+        canvas,
+        '${sb.type.shortLabel}  L=${sb.basinLength.toStringAsFixed(1)}m',
+        Offset(toeX + 6, basinY + 4),
+        AppColors.accent,
+      );
+    }
   }
 
   void _label(Canvas c, String t, Offset p, Color col) {
     final tp = TextPainter(
-      text: TextSpan(text: t, style: TextStyle(fontSize: 9.8, fontWeight: FontWeight.w700, color: col)),
+      text: TextSpan(text: t, style: TextStyle(fontSize: 9.2, fontWeight: FontWeight.w700, color: col)),
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(c, p);
@@ -402,12 +609,13 @@ class _UndersluicePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final floorY = size.height - 22.0;
-    final topPad = 20.0;
-    final maxH = math.max(input.upstreamDepth, input.tailwaterDepth) * 1.15;
+    final topPad = 24.0;
+    final maxH = math.max(math.max(input.upstreamDepth, input.tailwaterDepth), input.gateHeight) * 1.18;
     final sy = (floorY - topPad) / math.max(maxH, 1.0);
     final gateX = size.width * 0.42;
 
     final y1Y = floorY - input.upstreamDepth * sy;
+    final hgY = floorY - input.gateHeight * sy;
     final openY = floorY - input.gateOpening * sy;
     final vcY = floorY - result.venaContractaDepth * sy;
     final twY = floorY - input.tailwaterDepth * sy;
@@ -420,34 +628,59 @@ class _UndersluicePainter extends CustomPainter {
     canvas.drawLine(Offset(8, y1Y), Offset(gateX, y1Y), Paint()..color = const Color(0xFF0284C7)..strokeWidth = 2);
 
     // Downstream jet + tailwater
-    final jetEnd = gateX + 42;
-    final jet = Path()
-      ..moveTo(gateX, openY)
-      ..quadraticBezierTo(gateX + 18, vcY, jetEnd, vcY)
-      ..lineTo(size.width - 8, result.isSubmerged ? twY : twY)
-      ..lineTo(size.width - 8, floorY)
-      ..lineTo(gateX, floorY)
-      ..close();
-    canvas.drawPath(jet, Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.30));
-    if (result.isSubmerged) {
-      canvas.drawRect(
-        Rect.fromLTRB(gateX + 4, twY, size.width - 8, floorY),
-        Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.22),
-      );
+    if (result.isClosed) {
+      if (input.tailwaterDepth > 0.05) {
+        canvas.drawRect(
+          Rect.fromLTRB(gateX + 4, twY, size.width - 8, floorY),
+          Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.20),
+        );
+        canvas.drawLine(Offset(gateX + 4, twY), Offset(size.width - 8, twY), Paint()..color = const Color(0xFF0284C7)..strokeWidth = 2);
+      }
+    } else {
+      final jetEnd = gateX + 42;
+      final jet = Path()
+        ..moveTo(gateX, result.isFullyOpenFreeSurface ? y1Y : openY)
+        ..quadraticBezierTo(gateX + 18, vcY, jetEnd, vcY)
+        ..lineTo(size.width - 8, twY)
+        ..lineTo(size.width - 8, floorY)
+        ..lineTo(gateX, floorY)
+        ..close();
+      canvas.drawPath(jet, Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.30));
+      if (result.isSubmerged) {
+        canvas.drawRect(
+          Rect.fromLTRB(gateX + 4, twY, size.width - 8, floorY),
+          Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.22),
+        );
+      }
+      canvas.drawLine(Offset(jetEnd, twY), Offset(size.width - 8, twY), Paint()..color = const Color(0xFF0284C7)..strokeWidth = 2);
     }
-    canvas.drawLine(Offset(jetEnd, twY), Offset(size.width - 8, twY), Paint()..color = const Color(0xFF0284C7)..strokeWidth = 2);
 
-    // Gate leaf
+    // Lintel / full bay opening frame marker
+    final framePaint = Paint()
+      ..color = AppColors.inkMuted
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    canvas.drawLine(Offset(gateX - 10, hgY), Offset(gateX + 10, hgY), framePaint);
+
+    // Gate leaf (bottom sits at opening 'a'; top extends up above hgY)
+    final leafH = math.max(input.gateHeight * sy, 14.0);
+    final leafTop = math.max(openY - leafH, 6.0);
     canvas.drawRect(
-      Rect.fromLTRB(gateX - 5, topPad - 6, gateX + 5, openY),
-      Paint()..color = AppColors.memberInk,
+      Rect.fromLTRB(gateX - 5, leafTop, gateX + 5, openY),
+      Paint()..color = result.isClosed ? AppColors.danger : AppColors.memberInk,
     );
     // Floor
     canvas.drawLine(Offset(8, floorY), Offset(size.width - 8, floorY), Paint()..color = AppColors.ink..strokeWidth = 2.6);
 
-    _label(canvas, 'y₁=${input.upstreamDepth.toStringAsFixed(1)}m', Offset(18, y1Y - 14), const Color(0xFF0284C7));
-    _label(canvas, 'a=${input.gateOpening.toStringAsFixed(2)}m', Offset(gateX + 8, openY - 6), AppColors.ink);
-    _label(canvas, 'yt=${input.tailwaterDepth.toStringAsFixed(1)}m', Offset(size.width - 62, twY - 14), const Color(0xFF0284C7));
+    _label(canvas, 'y₁=${input.upstreamDepth.toStringAsFixed(1)}m', Offset(14, y1Y - 13), const Color(0xFF0284C7));
+    _label(
+      canvas,
+      '${input.openingPercent.toStringAsFixed(0)}% (a=${result.effectiveOpening.toStringAsFixed(2)}m)',
+      Offset(gateX + 8, openY - 6),
+      AppColors.ink,
+    );
+    _label(canvas, 'h_g=${input.gateHeight.toStringAsFixed(1)}m', Offset(gateX + 10, hgY - 11), AppColors.inkMuted);
+    _label(canvas, 'yt=${input.tailwaterDepth.toStringAsFixed(1)}m', Offset(size.width - 62, twY - 13), const Color(0xFF0284C7));
     _label(canvas, 'F=${(result.gateThrustPerBay / 1000).toStringAsFixed(0)}kN', Offset(gateX - 66, (y1Y + openY) * 0.5), AppColors.load);
   }
 

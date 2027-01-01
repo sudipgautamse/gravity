@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:structlab/screens/home_screen.dart';
 import 'package:structlab/solver/hydraulics_solver.dart';
 import 'package:structlab/solver/wall_dam_solver.dart';
+import 'package:structlab/widgets/wall_dam_sheet.dart';
 
 void main() {
   group('Hydraulics Solver — Ogee Weir & Undersluice', () {
@@ -30,7 +31,8 @@ void main() {
       const free = UndersluiceInput(
         bayWidth: 4.0,
         numBays: 2,
-        gateOpening: 1.0,
+        gateHeight: 2.0,
+        openingPercent: 50.0,
         upstreamDepth: 6.0,
         tailwaterDepth: 1.0,
       );
@@ -43,6 +45,71 @@ void main() {
       final rSub = HydraulicsSolver.solveUndersluice(sub);
       expect(rSub.isSubmerged, isTrue);
       expect(rSub.discharge, lessThan(rFree.discharge));
+    });
+
+    test('Ogee Given Q -> H solves back to target discharge and designs USBR Type I/II/III depressed basin', () {
+      const qInp = OgeeWeirInput(
+        solveMode: OgeeSolveMode.givenDischarge,
+        designDischarge: 320.0,
+        crestLength: 24.0,
+        designHead: 3.0,
+        approachHeight: 12.0,
+        riverBedElev: 105.0,
+        tailwaterDepth: 2.0,
+        basinType: StillingBasinType.type1,
+      );
+      final r1 = HydraulicsSolver.solveOgeeWeir(qInp);
+      final r2 = HydraulicsSolver.solveOgeeWeir(qInp.copyWith(basinType: StillingBasinType.type2));
+      final r3 = HydraulicsSolver.solveOgeeWeir(qInp.copyWith(basinType: StillingBasinType.type3));
+
+      expect(r1.discharge, closeTo(320.0, 0.5));
+      expect(r1.stillingBasin.depressionDepth, greaterThan(0.0));
+      expect(
+        r1.stillingBasin.basinBedElev,
+        closeTo(105.0 - r1.stillingBasin.depressionDepth, 1e-6),
+      );
+      expect(
+        r1.stillingBasin.availableTailwater,
+        greaterThanOrEqualTo(r1.stillingBasin.requiredTailwater - 0.05),
+      );
+      // USBR Monograph 25 lengths: Type I > Type II > Type III
+      expect(r1.stillingBasin.basinLength, greaterThan(r2.stillingBasin.basinLength));
+      expect(r2.stillingBasin.basinLength, greaterThan(r3.stillingBasin.basinLength));
+      expect(r2.stillingBasin.endSillHeight, greaterThan(0.0));
+      expect(r2.stillingBasin.baffleHeight, 0.0);
+      expect(r3.stillingBasin.baffleHeight, greaterThan(0.0));
+      expect(r3.stillingBasin.chuteBlockHeight, greaterThan(0.0));
+    });
+
+    test('Undersluice supports 0%, 10%, 20%, 50%, 75%, and 100% (Whole) openings', () {
+      const base = UndersluiceInput(
+        bayWidth: 5.0,
+        numBays: 3,
+        gateHeight: 3.0,
+        upstreamDepth: 5.5,
+        tailwaterDepth: 0.8,
+      );
+      final qs = <double>[];
+      for (final pct in [0.0, 10.0, 20.0, 50.0, 75.0, 100.0]) {
+        final r = HydraulicsSolver.solveUndersluice(base.copyWith(openingPercent: pct));
+        expect(r.totalLength, closeTo(15.0, 1e-6));
+        qs.add(r.discharge);
+        if (pct == 0.0) {
+          expect(r.isClosed, isTrue);
+          expect(r.discharge, 0.0);
+          expect(r.gateThrustPerBay, greaterThan(0.0));
+        }
+      }
+      for (var i = 1; i < qs.length; i++) {
+        expect(qs[i], greaterThan(qs[i - 1]));
+      }
+
+      // Free-surface open-bay flow when fully open and upstream depth <= gate height
+      final rOpenBay = HydraulicsSolver.solveUndersluice(
+        base.copyWith(upstreamDepth: 2.8, openingPercent: 100.0),
+      );
+      expect(rOpenBay.isFullyOpenFreeSurface, isTrue);
+      expect(rOpenBay.gateThrustPerBay, 0.0);
     });
   });
 
@@ -99,6 +166,41 @@ void main() {
       expect(rWetDyn.dynamicHydroForce, greaterThan(0.0));
       expect(rWetNoDyn.dynamicHydroForce, 0.0);
       expect(rWetDyn.totalHorizontal, greaterThan(rWetNoDyn.totalHorizontal));
+
+      // Bottom constant stem thickness increases concrete self-weight & clamps cleanly
+      final rNoBot = WallDamSolver.solveRetainingWall(
+        staticWall.copyWith(stemConstHeight: 1.0, stemConstBottomHeight: 0.0),
+      );
+      final rWithBot = WallDamSolver.solveRetainingWall(
+        staticWall.copyWith(stemConstHeight: 1.0, stemConstBottomHeight: 2.0),
+      );
+      final rClamped = WallDamSolver.solveRetainingWall(
+        staticWall.copyWith(stemConstHeight: 3.5, stemConstBottomHeight: 4.0),
+      );
+      expect(rWithBot.totalVertical, greaterThan(rNoBot.totalVertical));
+      expect(rClamped.totalVertical, greaterThan(0.0));
+      expect(rClamped.reportText, contains('bot const 1.50m'));
+
+      // RC Rebar design (IS 456:2000)
+      final reb = rStatic.rebar!;
+      expect(reb.stemMain.astProvMm2, greaterThanOrEqualTo(reb.stemMain.astReqMm2));
+      expect(reb.stemMain.spacingMm, inInclusiveRange(50, 300));
+      expect(reb.stemDist.spacingMm, inInclusiveRange(50, 300));
+      expect(reb.toeSlab.astProvMm2, greaterThanOrEqualTo(reb.toeSlab.astReqMm2));
+      expect(reb.heelSlab.astProvMm2, greaterThanOrEqualTo(reb.heelSlab.astReqMm2));
+      expect(reb.counterfortRib, isNull);
+      expect(reb.tauCMpa, greaterThan(0.0));
+      expect(rStatic.reportText, contains('RC REBAR SCHEDULE'));
+
+      final rebCf = rCf.rebar!;
+      expect(rebCf.counterfortRib, isNotNull);
+      expect(rebCf.counterfortRib!.barCount, greaterThanOrEqualTo(2));
+      expect(rebCf.counterfortRib!.astProvMm2, greaterThanOrEqualTo(rebCf.counterfortRib!.astReqMm2));
+
+      final rNoRebar = WallDamSolver.solveRetainingWall(
+        staticWall.copyWith(includeRebar: false),
+      );
+      expect(rNoRebar.rebar, isNull);
     });
 
     test('Concrete Gravity Dam checks drainage gallery uplift & Westergaard seismic', () {
@@ -142,6 +244,49 @@ void main() {
       expect(rNoDyn.seismicDynamicPressure, 0.0);
     });
 
+    test('Wall supports earth height, river training front water, and pure liquid retaining mode', () {
+      const liquidWall = RetainingWallInput(
+        wallFunction: WallFunction.liquidRetaining,
+        stemHeight: 4.5,
+        earthHeight: 0.0,
+        waterTableHeight: 4.0,
+        frontWaterHeight: 0.0,
+        liquidGamma: 9.81,
+        includeSeismic: false,
+      );
+      final rLiq = WallDamSolver.solveRetainingWall(liquidWall);
+      final rDense = WallDamSolver.solveRetainingWall(
+        liquidWall.copyWith(liquidGamma: 12.0),
+      );
+      // Pure hydrostatic H = 0.5 * gammaL * hw^2
+      expect(rLiq.totalHorizontal, closeTo(0.5 * 9.81 * 16.0, 0.1));
+      expect(rDense.totalHorizontal, closeTo(0.5 * 12.0 * 16.0, 0.1));
+      expect(rLiq.reportText, contains('LIQUID'));
+
+      const bankDry = RetainingWallInput(
+        wallFunction: WallFunction.riverTraining,
+        stemHeight: 5.0,
+        waterTableHeight: 2.5,
+        frontWaterHeight: 0.0,
+        includeUplift: false,
+        includeSeismic: false,
+      );
+      final rDry = WallDamSolver.solveRetainingWall(bankDry);
+      final rRiver = WallDamSolver.solveRetainingWall(
+        bankDry.copyWith(frontWaterHeight: 3.5),
+      );
+      expect(rRiver.fosOverturning, greaterThan(rDry.fosOverturning));
+      expect(rRiver.fosSliding, greaterThan(rDry.fosSliding));
+      expect(rRiver.reportText, contains('Front River'));
+
+      // With uplift enabled, front river head increases trapezoidal base uplift
+      final rDryUp = WallDamSolver.solveRetainingWall(bankDry.copyWith(includeUplift: true));
+      final rRiverUp = WallDamSolver.solveRetainingWall(
+        bankDry.copyWith(includeUplift: true, frontWaterHeight: 3.5),
+      );
+      expect(rRiverUp.upliftForce, greaterThan(rDryUp.upliftForce));
+    });
+
     testWidgets('HomeScreen switches smoothly into Hydraulics, Wall / Dam, and Dark Mode via 3-dots menu', (tester) async {
       var darkToggled = false;
       await tester.pumpWidget(
@@ -160,11 +305,13 @@ void main() {
       expect(find.text('Switch to Dark Mode'), findsOneWidget);
       await tester.tap(find.text('Hydraulics'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Ogee Spillway Cross-Section'), findsOneWidget);
+      expect(find.textContaining('Ogee Spillway & Type III Basin'), findsOneWidget);
+      expect(find.text('Given Q → H'), findsOneWidget);
 
       await tester.tap(find.text('Undersluice'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Undersluice Gate Flow'), findsOneWidget);
+      expect(find.textContaining('Undersluice ('), findsOneWidget);
+      expect(find.text('Whole'), findsOneWidget);
 
       // Switch to Wall / Dam Analysis via 3-dots menu
       await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));
@@ -172,6 +319,24 @@ void main() {
       await tester.tap(find.text('Wall / Dam Analysis'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Retaining Wall & Bearing'), findsOneWidget);
+      expect(find.text('River'), findsOneWidget);
+      expect(find.text('Liquid'), findsOneWidget);
+      expect(find.text('Stem Bot Const (m)'), findsOneWidget);
+      final listScroll = find.descendant(
+        of: find.byType(WallDamView),
+        matching: find.byType(Scrollable),
+      ).first;
+      await tester.scrollUntilVisible(
+        find.text('RC REBAR DESIGN (IS 456:2000 LIMIT STATE)'),
+        300,
+        scrollable: listScroll,
+      );
+      expect(find.text('RC REBAR DESIGN (IS 456:2000 LIMIT STATE)'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Gravity'),
+        -300,
+        scrollable: listScroll,
+      );
 
       await tester.tap(find.text('Gravity'));
       await tester.pumpAndSettle();
@@ -197,7 +362,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Hydraulics'));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Undersluice Gate Flow'), findsOneWidget);
+      expect(find.textContaining('Undersluice ('), findsOneWidget);
 
       // Verify Calculator & Tools opens full-page (no modal Done button)
       await tester.tap(find.byIcon(CupertinoIcons.ellipsis_circle));

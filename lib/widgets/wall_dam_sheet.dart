@@ -183,7 +183,56 @@ class _WallDamViewState extends State<WallDamView> {
         _StatusKpi('Stem M', '${res.stemBaseMoment.toStringAsFixed(0)} kNm', true),
       ]),
       const SizedBox(height: 12),
-      _SectionCard('WALL TYPE & EARTH PRESSURE THEORY', [
+      _SectionCard('WALL TYPE, FUNCTION & PRESSURE THEORY', [
+        CupertinoSlidingSegmentedControl<WallFunction>(
+          groupValue: _wall.wallFunction,
+          backgroundColor: AppColors.subtleFill,
+          thumbColor: AppColors.cardBg,
+          children: {
+            for (final f in WallFunction.values)
+              f: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Text(
+                  f.label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _wall.wallFunction == f ? AppColors.accent : AppColors.inkSecondary,
+                  ),
+                ),
+              ),
+          },
+          onValueChanged: (v) {
+            if (v == null) return;
+            final hs = _wall.stemHeight;
+            setState(() {
+              _wall = switch (v) {
+                WallFunction.retaining => _wall.copyWith(
+                    wallFunction: v,
+                    earthHeight: hs,
+                    waterTableHeight: 0.0,
+                    frontWaterHeight: 0.0,
+                    liquidGamma: 9.81,
+                  ),
+                WallFunction.riverTraining => _wall.copyWith(
+                    wallFunction: v,
+                    earthHeight: hs,
+                    waterTableHeight: (hs * 0.5).clamp(0.0, _wall.totalHeight),
+                    frontWaterHeight: (hs * 0.7).clamp(0.0, _wall.totalHeight),
+                    liquidGamma: 9.81,
+                  ),
+                WallFunction.liquidRetaining => _wall.copyWith(
+                    wallFunction: v,
+                    earthHeight: 0.0,
+                    waterTableHeight: (hs * 0.9 + _wall.raftStemThick).clamp(0.0, _wall.totalHeight),
+                    frontWaterHeight: 0.0,
+                    liquidGamma: 9.81,
+                  ),
+              };
+            });
+          },
+        ),
+        const SizedBox(height: 8),
         Row(
           children: [
             Expanded(
@@ -229,7 +278,8 @@ class _WallDamViewState extends State<WallDamView> {
           _Num('Base Thick (m)', _wall.stemBaseThick, (v) => setState(() => _wall = _wall.copyWith(stemBaseThick: v))),
         ]),
         _Row([
-          _Num('Stem Const h (m)', _wall.stemConstHeight, (v) => setState(() => _wall = _wall.copyWith(stemConstHeight: v))),
+          _Num('Stem Top Const (m)', _wall.stemConstHeight, (v) => setState(() => _wall = _wall.copyWith(stemConstHeight: v))),
+          _Num('Stem Bot Const (m)', _wall.stemConstBottomHeight, (v) => setState(() => _wall = _wall.copyWith(stemConstBottomHeight: v))),
           _Num('Raft @ Stem (m)', _wall.raftStemThick, (v) => setState(() => _wall = _wall.copyWith(raftStemThick: v))),
         ]),
         _Row([
@@ -244,14 +294,19 @@ class _WallDamViewState extends State<WallDamView> {
         ]),
       ]),
       const SizedBox(height: 10),
-      _SectionCard('SOIL, HYDRAULIC, UPLIFT & SEISMIC (BASE SHEAR kh)', [
+      _SectionCard('EARTH HEIGHT, WATER / LIQUID & SEISMIC (kh)', [
         _Row([
-          _Num('γ soil (kN/m³)', _wall.soilGamma, (v) => setState(() => _wall = _wall.copyWith(soilGamma: v))),
-          _Num('φ (°)', _wall.phiDeg, (v) => setState(() => _wall = _wall.copyWith(phiDeg: v))),
-          _Num('Surcharge q (kPa)', _wall.surchargeQ, (v) => setState(() => _wall = _wall.copyWith(surchargeQ: v))),
+          _Num('Earth H (m)', _wall.effectiveEarthHeight, (v) => setState(() => _wall = _wall.copyWith(earthHeight: v.clamp(0.0, _wall.stemHeight)))),
+          _Num('Rear Liq/Wt (m)', _wall.waterTableHeight, (v) => setState(() => _wall = _wall.copyWith(waterTableHeight: v))),
+          _Num('Front River (m)', _wall.frontWaterHeight, (v) => setState(() => _wall = _wall.copyWith(frontWaterHeight: v))),
         ]),
         _Row([
-          _Num('Water Table (m)', _wall.waterTableHeight, (v) => setState(() => _wall = _wall.copyWith(waterTableHeight: v))),
+          _Num('γ soil (kN/m³)', _wall.soilGamma, (v) => setState(() => _wall = _wall.copyWith(soilGamma: v))),
+          _Num('γ liq (kN/m³)', _wall.liquidGamma, (v) => setState(() => _wall = _wall.copyWith(liquidGamma: v))),
+          _Num('φ (°)', _wall.phiDeg, (v) => setState(() => _wall = _wall.copyWith(phiDeg: v))),
+        ]),
+        _Row([
+          _Num('Surcharge q (kPa)', _wall.surchargeQ, (v) => setState(() => _wall = _wall.copyWith(surchargeQ: v))),
           _Num('μ base', _wall.baseFrictionMu, (v) => setState(() => _wall = _wall.copyWith(baseFrictionMu: v))),
           _Num('Allow q (kPa)', _wall.allowableBearing, (v) => setState(() => _wall = _wall.copyWith(allowableBearing: v))),
         ]),
@@ -269,6 +324,42 @@ class _WallDamViewState extends State<WallDamView> {
           _Row([
             _Num('Passive Depth (m)', _wall.passiveDepth, (v) => setState(() => _wall = _wall.copyWith(passiveDepth: v))),
           ]),
+      ]),
+      const SizedBox(height: 10),
+      _SectionCard('RC REBAR DESIGN (IS 456:2000 LIMIT STATE)', [
+        _Toggle('Include Rebar Design & Sketch', _wall.includeRebar, (v) => setState(() => _wall = _wall.copyWith(includeRebar: v))),
+        if (_wall.includeRebar && res.rebar != null) ...[
+          _Row([
+            _Num('fck (MPa)', _wall.concreteFck, (v) => setState(() => _wall = _wall.copyWith(concreteFck: v))),
+            _Num('fy (MPa)', _wall.steelFy, (v) => setState(() => _wall = _wall.copyWith(steelFy: v))),
+            _Num('Cover (mm)', _wall.clearCoverMm, (v) => setState(() => _wall = _wall.copyWith(clearCoverMm: v))),
+          ]),
+          _Row([
+            _Num('Load Factor', _wall.loadFactor, (v) => setState(() => _wall = _wall.copyWith(loadFactor: v))),
+            _Num('Main φ (mm)', _wall.mainBarDiaMm, (v) => setState(() => _wall = _wall.copyWith(mainBarDiaMm: v))),
+            _Num('Dist φ (mm)', _wall.distBarDiaMm, (v) => setState(() => _wall = _wall.copyWith(distBarDiaMm: v))),
+          ]),
+          const SizedBox(height: 4),
+          _CheckRow([
+            _StatusKpi('Stem Main', res.rebar!.stemMain.spec, res.rebar!.stemMain.sectionOk),
+            _StatusKpi('Stem Dist', res.rebar!.stemDist.spec, res.rebar!.stemDist.sectionOk),
+          ]),
+          const SizedBox(height: 6),
+          _CheckRow([
+            _StatusKpi('Toe Bot', res.rebar!.toeSlab.spec, res.rebar!.toeSlab.sectionOk),
+            _StatusKpi('Heel Top', res.rebar!.heelSlab.spec, res.rebar!.heelSlab.sectionOk),
+          ]),
+          const SizedBox(height: 6),
+          _CheckRow([
+            if (res.rebar!.counterfortRib != null)
+              _StatusKpi('Rib Steel', res.rebar!.counterfortRib!.spec, res.rebar!.counterfortRib!.sectionOk),
+            _StatusKpi(
+              'Shear τv / τc',
+              '${res.rebar!.tauVMpa.toStringAsFixed(2)} / ${res.rebar!.tauCMpa.toStringAsFixed(2)}',
+              res.rebar!.shearOk,
+            ),
+          ]),
+        ],
       ]),
     ];
   }
@@ -461,30 +552,57 @@ class _WallPainter extends CustomPainter {
     final tBot = input.stemBaseThick;
     final tTop = input.stemTopThick;
     final tB0 = input.raftStemThick;
-    final hConst = input.stemConstHeight.clamp(0.0, input.stemHeight);
+    final hTopConst = input.stemConstHeight.clamp(0.0, input.stemHeight);
+    final hBotConst = input.stemConstBottomHeight.clamp(0.0, math.max(input.stemHeight - hTopConst, 0.0));
     final lToeConst = input.toeConstLen.clamp(0.0, bToe);
     final lHeelConst = input.heelConstLen.clamp(0.0, input.heelProjection);
     final tToeTip = input.toeTipThick.clamp(0.1, tB0);
     final tHeelTip = input.heelTipThick.clamp(0.1, tB0);
     final xRear = bToe + tBot;
 
-    // Backfill soil behind stem
-    final soilPath = Path()
-      ..moveTo(p(xRear, tB0).dx, p(xRear, tB0).dy)
-      ..lineTo(p(xRear, hTot).dx, p(xRear, hTot).dy)
-      ..lineTo(p(b + 0.8, hTot).dx, p(b + 0.8, hTot).dy)
-      ..lineTo(p(b + 0.8, tHeelTip).dx, p(b + 0.8, tHeelTip).dy)
-      ..lineTo(p(b, tHeelTip).dx, p(b, tHeelTip).dy)
-      ..lineTo(p(xRear + lHeelConst, tB0).dx, p(xRear + lHeelConst, tB0).dy)
-      ..close();
-    canvas.drawPath(soilPath, Paint()..color = const Color(0xFFD97706).withValues(alpha: 0.16));
+    // Backfill soil behind stem (only up to effectiveEarthHeight; 0 = liquid retaining wall)
+    final hEarth = input.effectiveEarthHeight;
+    if (hEarth > 0.05) {
+      final soilTop = math.min(tB0 + hEarth, hTot);
+      final soilPath = Path()
+        ..moveTo(p(xRear, tB0).dx, p(xRear, tB0).dy)
+        ..lineTo(p(xRear, soilTop).dx, p(xRear, soilTop).dy)
+        ..lineTo(p(b + 0.8, soilTop).dx, p(b + 0.8, soilTop).dy)
+        ..lineTo(p(b + 0.8, tHeelTip).dx, p(b + 0.8, tHeelTip).dy)
+        ..lineTo(p(b, tHeelTip).dx, p(b, tHeelTip).dy)
+        ..lineTo(p(xRear + lHeelConst, tB0).dx, p(xRear + lHeelConst, tB0).dy)
+        ..close();
+      canvas.drawPath(soilPath, Paint()..color = const Color(0xFFD97706).withValues(alpha: 0.16));
+    }
 
-    // Water table fill if present
+    // Rear water / liquid fill if present
     if (input.waterTableHeight > 0.05) {
-      final wtY = p(0, input.waterTableHeight).dy;
+      final hwShow = input.waterTableHeight.clamp(0.0, hTot);
+      final wtY = p(0, hwShow).dy;
       canvas.drawRect(
         Rect.fromLTRB(p(xRear, 0).dx, wtY, p(b + 0.8, 0).dx, baseY),
-        Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.18),
+        Paint()..color = const Color(0xFF0EA5E9).withValues(alpha: 0.24),
+      );
+      canvas.drawLine(
+        Offset(p(xRear, 0).dx, wtY),
+        Offset(p(b + 0.8, 0).dx, wtY),
+        Paint()..color = const Color(0xFF0284C7)..strokeWidth = 1.6,
+      );
+    }
+
+    // Front / river floodwater on toe side (for river training walls)
+    if (input.frontWaterHeight > 0.05) {
+      final hfwShow = input.frontWaterHeight.clamp(0.0, hTot);
+      final fwY = p(0, hfwShow).dy;
+      final frontWallX = p(bToe + (input.stemBaseThick - input.stemTopThick) * 0.5, 0).dx;
+      canvas.drawRect(
+        Rect.fromLTRB(p(-0.8, 0).dx, fwY, frontWallX, baseY),
+        Paint()..color = const Color(0xFF06B6D4).withValues(alpha: 0.24),
+      );
+      canvas.drawLine(
+        Offset(p(-0.8, 0).dx, fwY),
+        Offset(p(bToe, 0).dx, fwY),
+        Paint()..color = const Color(0xFF0891B2)..strokeWidth = 1.6,
       );
     }
 
@@ -499,7 +617,7 @@ class _WallPainter extends CustomPainter {
       canvas.drawPath(cf, Paint()..color = AppColors.accent..style = PaintingStyle.stroke..strokeWidth = 1.4);
     }
 
-    // Exact piecewise wall + raft polygon
+    // Exact piecewise wall + raft polygon (top constant -> taper -> bottom constant)
     final wall = Path()
       ..moveTo(p(0, 0).dx, p(0, 0).dy)
       ..lineTo(p(b, 0).dx, p(b, 0).dy)
@@ -508,13 +626,55 @@ class _WallPainter extends CustomPainter {
       ..lineTo(p(xRear, tB0).dx, p(xRear, tB0).dy)
       ..lineTo(p(xRear, hTot).dx, p(xRear, hTot).dy)
       ..lineTo(p(xRear - tTop, hTot).dx, p(xRear - tTop, hTot).dy)
-      ..lineTo(p(xRear - tTop, hTot - hConst).dx, p(xRear - tTop, hTot - hConst).dy)
+      ..lineTo(p(xRear - tTop, hTot - hTopConst).dx, p(xRear - tTop, hTot - hTopConst).dy)
+      ..lineTo(p(bToe, tB0 + hBotConst).dx, p(bToe, tB0 + hBotConst).dy)
       ..lineTo(p(bToe, tB0).dx, p(bToe, tB0).dy)
       ..lineTo(p(bToe - lToeConst, tB0).dx, p(bToe - lToeConst, tB0).dy)
       ..lineTo(p(0, tToeTip).dx, p(0, tToeTip).dy)
       ..close();
     canvas.drawPath(wall, Paint()..color = AppColors.inkMuted.withValues(alpha: 0.42));
     canvas.drawPath(wall, Paint()..color = AppColors.memberInk..style = PaintingStyle.stroke..strokeWidth = 1.8);
+
+    // RC Rebar layout sketch (stem rear main + distribution dots, toe bottom, heel top)
+    if (input.includeRebar) {
+      final coverM = (input.clearCoverMm / 1000.0).clamp(0.04, 0.14);
+      final steelPaint = Paint()
+        ..color = const Color(0xFFDC2626)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.7
+        ..strokeCap = StrokeCap.round;
+      final dotPaint = Paint()..color = const Color(0xFFDC2626);
+
+      // Stem main bar (vertical rear tension face with L-anchorage into base raft)
+      final xStemBar = xRear - coverM;
+      final yBotBar = coverM + 0.03;
+      final yTopBar = hTot - coverM;
+      final stemRebar = Path()
+        ..moveTo(p(xStemBar, yTopBar).dx, p(xStemBar, yTopBar).dy)
+        ..lineTo(p(xStemBar, yBotBar).dx, p(xStemBar, yBotBar).dy)
+        ..lineTo(p(math.min(xStemBar + 0.45, b - coverM), yBotBar).dx, p(xStemBar, yBotBar).dy);
+      canvas.drawPath(stemRebar, steelPaint);
+
+      // Stem distribution bar dots along rear face
+      const nDots = 6;
+      for (var i = 0; i < nDots; i++) {
+        final yDot = tB0 + 0.25 + (i / (nDots - 1)) * math.max(input.stemHeight - 0.55, 0.2);
+        canvas.drawCircle(p(xStemBar - 0.045, yDot), 1.4, dotPaint);
+      }
+
+      // Toe slab bottom tension steel
+      final toeBar = Path()
+        ..moveTo(p(coverM, coverM).dx, p(coverM, coverM).dy)
+        ..lineTo(p(math.min(xRear + 0.35, b - coverM), coverM).dx, p(coverM, coverM).dy);
+      canvas.drawPath(toeBar, steelPaint);
+
+      // Heel slab top tension steel (follows constant + tapered top face)
+      final heelBar = Path()
+        ..moveTo(p(math.max(bToe - 0.30, coverM), tB0 - coverM).dx, p(bToe, tB0 - coverM).dy)
+        ..lineTo(p(xRear + lHeelConst, tB0 - coverM).dx, p(xRear + lHeelConst, tB0 - coverM).dy)
+        ..lineTo(p(b - coverM, math.max(tHeelTip - coverM, coverM + 0.04)).dx, p(b - coverM, math.max(tHeelTip - coverM, coverM + 0.04)).dy);
+      canvas.drawPath(heelBar, steelPaint);
+    }
 
     // Active earth pressure triangle on right side
     final triW = 30.0;

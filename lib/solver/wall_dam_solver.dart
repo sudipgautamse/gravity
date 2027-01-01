@@ -39,15 +39,28 @@ enum EarthPressureTheory {
   final String label;
 }
 
+enum WallFunction {
+  retaining('Retaining'),
+  riverTraining('River'),
+  liquidRetaining('Liquid');
+
+  const WallFunction(this.label);
+  final String label;
+}
+
 class RetainingWallInput {
   const RetainingWallInput({
     this.wallType = WallType.cantilever,
     this.theory = EarthPressureTheory.rankine,
-    // Stem geometry (constant thickness from top down for stemConstHeight, then linear taper)
+    this.wallFunction = WallFunction.retaining,
+    // Stem geometry (constant at top for stemConstHeight, linear taper, constant at bottom for stemConstBottomHeight)
     this.stemHeight = 5.0, // m (above top of base raft)
     this.stemTopThick = 0.30, // m
     this.stemBaseThick = 0.60, // m
-    this.stemConstHeight = 1.50, // m (0 = full linear taper; ==stemHeight = uniform)
+    this.stemConstHeight = 1.00, // m from TOP downward (0 = taper from top)
+    this.stemConstBottomHeight = 1.00, // m from BOTTOM upward (0 = taper to base)
+    // Optional backfill earth height above top of raft (null = full stemHeight; 0 = pure water/liquid retaining)
+    this.earthHeight,
     // Base raft geometry (constant under stem, constant for *ConstLen, then linear taper)
     this.toeProjection = 1.20, // m
     this.heelProjection = 2.60, // m
@@ -62,13 +75,15 @@ class RetainingWallInput {
     // Soil & load parameters (kN/m³, kPa, degrees)
     this.soilGamma = 18.0, // kN/m³ (moist)
     this.soilGammaSat = 20.5, // kN/m³ (saturated)
+    this.liquidGamma = 9.80665, // kN/m³ (water/liquid unit weight)
     this.concreteGamma = 24.0, // kN/m³
     this.phiDeg = 32.0, // friction angle (°)
     this.deltaDeg = 18.0, // wall friction angle (°) for Coulomb
     this.backfillSlopeDeg = 0.0, // β (°)
     this.baseFrictionMu = 0.55, // μ
     this.surchargeQ = 10.0, // kPa
-    this.waterTableHeight = 0.0, // m above base raft bottom (0 = dry)
+    this.waterTableHeight = 0.0, // rear water/liquid height above base raft bottom (m)
+    this.frontWaterHeight = 0.0, // front/river floodwater height above base raft bottom (m)
     this.passiveDepth = 0.80, // m embedment in front of toe
     this.includePassive = false,
     this.includeUplift = true,
@@ -78,14 +93,25 @@ class RetainingWallInput {
     this.kv = 0.04, // vertical seismic coefficient
     this.includeSeismic = true,
     this.includeDynamicHydro = true, // Westergaard dynamic hydrodynamic pressure
+    // RC Rebar design options (IS 456:2000 Limit State)
+    this.includeRebar = true,
+    this.concreteFck = 25.0, // MPa (M25)
+    this.steelFy = 500.0, // MPa (Fe 500)
+    this.clearCoverMm = 50.0, // mm (earth face)
+    this.loadFactor = 1.5, // factored design multiplier
+    this.mainBarDiaMm = 16.0, // mm
+    this.distBarDiaMm = 10.0, // mm
   });
 
   final WallType wallType;
   final EarthPressureTheory theory;
+  final WallFunction wallFunction;
   final double stemHeight;
   final double stemTopThick;
   final double stemBaseThick;
   final double stemConstHeight;
+  final double stemConstBottomHeight;
+  final double? earthHeight;
   final double toeProjection;
   final double heelProjection;
   final double raftStemThick;
@@ -97,6 +123,7 @@ class RetainingWallInput {
   final double counterfortThick;
   final double soilGamma;
   final double soilGammaSat;
+  final double liquidGamma;
   final double concreteGamma;
   final double phiDeg;
   final double deltaDeg;
@@ -104,6 +131,7 @@ class RetainingWallInput {
   final double baseFrictionMu;
   final double surchargeQ;
   final double waterTableHeight;
+  final double frontWaterHeight;
   final double passiveDepth;
   final bool includePassive;
   final bool includeUplift;
@@ -112,17 +140,28 @@ class RetainingWallInput {
   final double kv;
   final bool includeSeismic;
   final bool includeDynamicHydro;
+  final bool includeRebar;
+  final double concreteFck;
+  final double steelFy;
+  final double clearCoverMm;
+  final double loadFactor;
+  final double mainBarDiaMm;
+  final double distBarDiaMm;
 
+  double get effectiveEarthHeight => (earthHeight ?? stemHeight).clamp(0.0, stemHeight);
   double get baseWidth => toeProjection + stemBaseThick + heelProjection;
   double get totalHeight => stemHeight + raftStemThick;
 
   RetainingWallInput copyWith({
     WallType? wallType,
     EarthPressureTheory? theory,
+    WallFunction? wallFunction,
     double? stemHeight,
     double? stemTopThick,
     double? stemBaseThick,
     double? stemConstHeight,
+    double? stemConstBottomHeight,
+    double? earthHeight,
     double? toeProjection,
     double? heelProjection,
     double? raftStemThick,
@@ -134,6 +173,7 @@ class RetainingWallInput {
     double? counterfortThick,
     double? soilGamma,
     double? soilGammaSat,
+    double? liquidGamma,
     double? concreteGamma,
     double? phiDeg,
     double? deltaDeg,
@@ -141,6 +181,7 @@ class RetainingWallInput {
     double? baseFrictionMu,
     double? surchargeQ,
     double? waterTableHeight,
+    double? frontWaterHeight,
     double? passiveDepth,
     bool? includePassive,
     bool? includeUplift,
@@ -149,14 +190,25 @@ class RetainingWallInput {
     double? kv,
     bool? includeSeismic,
     bool? includeDynamicHydro,
+    bool? includeRebar,
+    double? concreteFck,
+    double? steelFy,
+    double? clearCoverMm,
+    double? loadFactor,
+    double? mainBarDiaMm,
+    double? distBarDiaMm,
   }) =>
       RetainingWallInput(
         wallType: wallType ?? this.wallType,
         theory: theory ?? this.theory,
+        wallFunction: wallFunction ?? this.wallFunction,
         stemHeight: stemHeight ?? this.stemHeight,
         stemTopThick: stemTopThick ?? this.stemTopThick,
         stemBaseThick: stemBaseThick ?? this.stemBaseThick,
         stemConstHeight: stemConstHeight ?? this.stemConstHeight,
+        stemConstBottomHeight:
+            stemConstBottomHeight ?? this.stemConstBottomHeight,
+        earthHeight: earthHeight ?? this.earthHeight,
         toeProjection: toeProjection ?? this.toeProjection,
         heelProjection: heelProjection ?? this.heelProjection,
         raftStemThick: raftStemThick ?? this.raftStemThick,
@@ -168,6 +220,7 @@ class RetainingWallInput {
         counterfortThick: counterfortThick ?? this.counterfortThick,
         soilGamma: soilGamma ?? this.soilGamma,
         soilGammaSat: soilGammaSat ?? this.soilGammaSat,
+        liquidGamma: liquidGamma ?? this.liquidGamma,
         concreteGamma: concreteGamma ?? this.concreteGamma,
         phiDeg: phiDeg ?? this.phiDeg,
         deltaDeg: deltaDeg ?? this.deltaDeg,
@@ -175,6 +228,7 @@ class RetainingWallInput {
         baseFrictionMu: baseFrictionMu ?? this.baseFrictionMu,
         surchargeQ: surchargeQ ?? this.surchargeQ,
         waterTableHeight: waterTableHeight ?? this.waterTableHeight,
+        frontWaterHeight: frontWaterHeight ?? this.frontWaterHeight,
         passiveDepth: passiveDepth ?? this.passiveDepth,
         includePassive: includePassive ?? this.includePassive,
         includeUplift: includeUplift ?? this.includeUplift,
@@ -183,7 +237,71 @@ class RetainingWallInput {
         kv: kv ?? this.kv,
         includeSeismic: includeSeismic ?? this.includeSeismic,
         includeDynamicHydro: includeDynamicHydro ?? this.includeDynamicHydro,
+        includeRebar: includeRebar ?? this.includeRebar,
+        concreteFck: concreteFck ?? this.concreteFck,
+        steelFy: steelFy ?? this.steelFy,
+        clearCoverMm: clearCoverMm ?? this.clearCoverMm,
+        loadFactor: loadFactor ?? this.loadFactor,
+        mainBarDiaMm: mainBarDiaMm ?? this.mainBarDiaMm,
+        distBarDiaMm: distBarDiaMm ?? this.distBarDiaMm,
       );
+}
+
+class RebarZoneDesign {
+  const RebarZoneDesign({
+    required this.name,
+    required this.factoredMoment, // kN·m/m (or kN·m for rib)
+    required this.effectiveDepthMm,
+    required this.astReqMm2, // mm²/m (or mm² for rib)
+    required this.astProvMm2,
+    required this.barDiaMm,
+    required this.spacingMm, // c/c (0 when count-based for rib)
+    required this.barCount, // used for counterfort rib
+    required this.sectionOk,
+  });
+
+  final String name;
+  final double factoredMoment;
+  final double effectiveDepthMm;
+  final double astReqMm2;
+  final double astProvMm2;
+  final double barDiaMm;
+  final int spacingMm;
+  final int barCount;
+  final bool sectionOk;
+
+  String get spec => barCount > 0
+      ? '$barCount – ${barDiaMm.toStringAsFixed(0)}φ'
+      : '${barDiaMm.toStringAsFixed(0)}φ @ $spacingMm c/c';
+}
+
+class WallRebarResult {
+  const WallRebarResult({
+    required this.stemMain,
+    required this.stemDist,
+    required this.toeSlab,
+    required this.heelSlab,
+    this.counterfortRib,
+    required this.tauVMpa,
+    required this.tauCMpa,
+    required this.shearOk,
+  });
+
+  final RebarZoneDesign stemMain;
+  final RebarZoneDesign stemDist;
+  final RebarZoneDesign toeSlab;
+  final RebarZoneDesign heelSlab;
+  final RebarZoneDesign? counterfortRib;
+  final double tauVMpa;
+  final double tauCMpa;
+  final bool shearOk;
+
+  bool get allOk =>
+      shearOk &&
+      stemMain.sectionOk &&
+      toeSlab.sectionOk &&
+      heelSlab.sectionOk &&
+      (counterfortRib?.sectionOk ?? true);
 }
 
 class RetainingWallResult {
@@ -215,6 +333,7 @@ class RetainingWallResult {
     required this.counterfortMoment, // kN·m per counterfort rib
     required this.overturningOk,
     required this.slidingOk,
+    this.rebar,
     required this.reportText,
   });
 
@@ -245,6 +364,7 @@ class RetainingWallResult {
   final double counterfortMoment;
   final bool overturningOk;
   final bool slidingOk;
+  final WallRebarResult? rebar;
   final String reportText;
 }
 
@@ -626,8 +746,9 @@ class WallDamSolver {
     final hs = math.max(inp.stemHeight, 0.5);
     final tTop = math.max(inp.stemTopThick, 0.1);
     final tBot = math.max(inp.stemBaseThick, tTop);
-    final hConst = inp.stemConstHeight.clamp(0.0, hs);
-    final hVar = hs - hConst;
+    final hTopConst = inp.stemConstHeight.clamp(0.0, hs);
+    final hBotConst = inp.stemConstBottomHeight.clamp(0.0, math.max(hs - hTopConst, 0.0));
+    final hVar = math.max(hs - hTopConst - hBotConst, 0.0);
 
     final bToe = math.max(inp.toeProjection, 0.0);
     final bHeel = math.max(inp.heelProjection, 0.0);
@@ -705,31 +826,43 @@ class WallDamSolver {
     }
 
     // Stem: vertical rear face at x = bToe + tBot; taper is on front face.
-    // Upper constant rectangle: width tTop, height hConst
+    // 3 zones: upper constant (tTop × hTopConst), middle linear taper (hVar),
+    // and lower constant (tBot × hBotConst).
     final xRearStem = bToe + tBot;
-    final aStemTop = tTop * hConst;
-    addV(
-      aStemTop * inp.concreteGamma,
-      xRearStem - 0.5 * tTop,
-      isConcrete: true,
-      y: tB0 + hVar + 0.5 * hConst,
-    );
-    // Lower tapered trapezoid: rect (tTop * hVar) + triangle (0.5 * (tBot-tTop) * hVar)
-    final aStemRect = tTop * hVar;
-    addV(
-      aStemRect * inp.concreteGamma,
-      xRearStem - 0.5 * tTop,
-      isConcrete: true,
-      y: tB0 + 0.5 * hVar,
-    );
-    final dt = tBot - tTop;
-    final aStemTri = 0.5 * dt * hVar;
-    addV(
-      aStemTri * inp.concreteGamma,
-      xRearStem - tTop - dt / 3.0,
-      isConcrete: true,
-      y: tB0 + hVar / 3.0,
-    );
+    if (hTopConst > 1e-6) {
+      addV(
+        tTop * hTopConst * inp.concreteGamma,
+        xRearStem - 0.5 * tTop,
+        isConcrete: true,
+        y: tB0 + hBotConst + hVar + 0.5 * hTopConst,
+      );
+    }
+    if (hVar > 1e-6) {
+      // Middle tapered trapezoid: rect (tTop * hVar) + triangle (0.5 * (tBot-tTop) * hVar)
+      addV(
+        tTop * hVar * inp.concreteGamma,
+        xRearStem - 0.5 * tTop,
+        isConcrete: true,
+        y: tB0 + hBotConst + 0.5 * hVar,
+      );
+      final dt = tBot - tTop;
+      if (dt > 1e-6) {
+        addV(
+          0.5 * dt * hVar * inp.concreteGamma,
+          xRearStem - tTop - dt / 3.0,
+          isConcrete: true,
+          y: tB0 + hBotConst + hVar / 3.0,
+        );
+      }
+    }
+    if (hBotConst > 1e-6) {
+      addV(
+        tBot * hBotConst * inp.concreteGamma,
+        xRearStem - 0.5 * tBot,
+        isConcrete: true,
+        y: tB0 + 0.5 * hBotConst,
+      );
+    }
 
     // Base raft core directly under stem
     addV(
@@ -802,102 +935,296 @@ class WallDamSolver {
       );
     }
 
-    // Backfill soil & surcharge above heel
+    // Independent Earth height (above raft top), Rear Water/Liquid height (above base bottom),
+    // and Front River Water height (above base bottom).
+    final gammaL = math.max(inp.liquidGamma, 0.5);
+    final hEarth = inp.effectiveEarthHeight; // 0 = pure water/liquid retaining wall
+    final hasEarth = hEarth > 1e-4;
+    final hSoilTot = hasEarth ? hEarth + tB0 : 0.0;
     final hw = inp.waterTableHeight.clamp(0.0, hTot);
-    final hDry = math.max(hTot - hw, 0.0);
-    final hSoilHeel = hs;
-    final hSoilSub = math.max(hw - tB0, 0.0).clamp(0.0, hSoilHeel);
-    final hSoilDry = hSoilHeel - hSoilSub;
+    final hfw = inp.frontWaterHeight.clamp(0.0, hTot);
+
+    // Backfill soil & surcharge above heel (only when earthHeight > 0)
+    final hSoilSub = hasEarth ? math.max(hw - tB0, 0.0).clamp(0.0, hEarth) : 0.0;
+    final hSoilDry = hasEarth ? (hEarth - hSoilSub) : 0.0;
     final wSoilDry = bHeel * hSoilDry * inp.soilGamma;
     final wSoilSub = bHeel * hSoilSub * inp.soilGammaSat;
-    addV(wSoilDry + wSoilSub, xRearStem + 0.5 * bHeel);
-    // Surcharge above heel
-    addV(inp.surchargeQ * bHeel, xRearStem + 0.5 * bHeel);
-
-    // Extra sloped backfill wedge above heel
-    if (beta > 1e-4 && bHeel > 1e-4) {
-      final hWedge = bHeel * math.tan(beta);
-      addV(0.5 * bHeel * hWedge * inp.soilGamma, xRearStem + (2.0 / 3.0) * bHeel);
+    if (hasEarth) {
+      addV(wSoilDry + wSoilSub, xRearStem + 0.5 * bHeel);
+      addV(inp.surchargeQ * bHeel, xRearStem + 0.5 * bHeel);
+      // Extra sloped backfill wedge above heel
+      if (beta > 1e-4 && bHeel > 1e-4) {
+        final hWedge = bHeel * math.tan(beta);
+        addV(0.5 * bHeel * hWedge * inp.soilGamma, xRearStem + (2.0 / 3.0) * bHeel);
+      }
+    }
+    // Ponded rear water/liquid resting above backfill (or full liquid column if earthHeight == 0)
+    final hLiquidAboveSoil = math.max(hw - tB0 - hEarth, 0.0);
+    if (hLiquidAboveSoil > 1e-4 && bHeel > 1e-4) {
+      addV(bHeel * hLiquidAboveSoil * gammaL, xRearStem + 0.5 * bHeel);
+    }
+    // Front/river water resting on toe projection (for river training walls)
+    final hfwAboveToe = math.max(hfw - tB0, 0.0);
+    if (hfwAboveToe > 1e-4 && bToe > 1e-4) {
+      addV(bToe * hfwAboveToe * gammaL, 0.5 * bToe);
     }
 
     // Driving horizontal forces & overturning moments about toe (y=0)
-    final pDrySoil = 0.5 * ka * inp.soilGamma * hDry * hDry;
-    final gammaSub = math.max(inp.soilGammaSat - _gammaW, 1.0);
-    final sigmaAtWt = inp.soilGamma * hDry;
-    final pSubRect = ka * sigmaAtWt * hw;
-    final pSubTri = 0.5 * ka * gammaSub * hw * hw;
-    final pSurcharge = ka * inp.surchargeQ * hTot;
-    final pWater = 0.5 * _gammaW * hw * hw;
+    final hwInSoil = hasEarth ? math.min(hw, hSoilTot) : 0.0;
+    final hDrySoil = hasEarth ? math.max(hSoilTot - hwInSoil, 0.0) : 0.0;
+    final pDrySoil = hasEarth ? 0.5 * ka * inp.soilGamma * hDrySoil * hDrySoil : 0.0;
+    final gammaSub = math.max(inp.soilGammaSat - gammaL, 1.0);
+    final sigmaAtWt = hasEarth ? inp.soilGamma * hDrySoil : 0.0;
+    final pSubRect = hasEarth ? ka * sigmaAtWt * hwInSoil : 0.0;
+    final pSubTri = hasEarth ? 0.5 * ka * gammaSub * hwInSoil * hwInSoil : 0.0;
+    final pSurcharge = hasEarth ? ka * inp.surchargeQ * hSoilTot : 0.0;
+    final pWater = 0.5 * gammaL * hw * hw;
+    final pFrontWater = 0.5 * gammaL * hfw * hfw;
 
     // Seismic driving forces (Mononobe-Okabe ΔPae, Westergaard dynamic hydro P_wd, wall inertia)
-    final pDyn = inp.includeSeismic ? 0.5 * dKae * inp.soilGamma * hTot * hTot : 0.0;
+    final pDyn = (inp.includeSeismic && hasEarth)
+        ? 0.5 * dKae * inp.soilGamma * hSoilTot * hSoilTot
+        : 0.0;
     final pDynHydro = (inp.includeSeismic && inp.includeDynamicHydro && hw > 1e-4)
-        ? (7.0 / 12.0) * kh * _gammaW * hw * hw
+        ? (7.0 / 12.0) * kh * gammaL * hw * hw
         : 0.0;
     final fInertia = inp.includeSeismic ? kh * concWeight : 0.0;
     final yConc = concWeight > 1e-6 ? concMomentY / concWeight : hTot * 0.4;
 
     final sumH =
         pDrySoil + pSubRect + pSubTri + pSurcharge + pWater + pDynHydro + pDyn + fInertia;
-    final sumMo = pDrySoil * (hw + hDry / 3.0) +
-        pSubRect * (hw * 0.5) +
-        pSubTri * (hw / 3.0) +
-        pSurcharge * (hTot * 0.5) +
+    final sumMo = pDrySoil * (hwInSoil + hDrySoil / 3.0) +
+        pSubRect * (hwInSoil * 0.5) +
+        pSubTri * (hwInSoil / 3.0) +
+        pSurcharge * (hSoilTot * 0.5) +
         pWater * (hw / 3.0) +
         pDynHydro * (0.42 * hw) +
-        pDyn * (0.6 * hTot) +
+        pDyn * (0.6 * hSoilTot) +
         fInertia * yConc;
 
-    // Uplift under base raft (triangular from heel head hw to 0 at toe)
-    final uForce = (inp.includeUplift && hw > 1e-4) ? 0.5 * _gammaW * hw * b : 0.0;
-    final uMoment = uForce * ((2.0 / 3.0) * b);
+    // Trapezoidal uplift under base raft (rear head hw at heel -> front head hfw at toe)
+    final pUpHeel = (inp.includeUplift && hw > 1e-4) ? gammaL * hw : 0.0;
+    final pUpToe = (inp.includeUplift && hfw > 1e-4) ? gammaL * hfw : 0.0;
+    final uForce = inp.includeUplift ? 0.5 * (pUpHeel + pUpToe) * b : 0.0;
+    final uMoment = inp.includeUplift ? (b * b / 6.0) * (pUpToe + 2.0 * pUpHeel) : 0.0;
     final effV = math.max((sumV * (1.0 - kv)) - uForce, 1.0);
     final totalMo = sumMo + uMoment;
 
-    // Passive resistance in front of toe
+    // Passive resistance & front river water pressure in front of toe
     final pPassive = inp.includePassive
         ? 0.5 * kp * inp.soilGamma * inp.passiveDepth * inp.passiveDepth
         : 0.0;
-    final mrTotal = sumMr + pPassive * (inp.passiveDepth / 3.0);
+    final mrTotal =
+        sumMr + pPassive * (inp.passiveDepth / 3.0) + pFrontWater * (hfw / 3.0);
 
     final fosOT = totalMo > 1e-6 ? mrTotal / totalMo : 99.9;
-    final fosSlide = sumH > 1e-6 ? (effV * inp.baseFrictionMu + pPassive) / sumH : 99.9;
+    final fosSlide = sumH > 1e-6
+        ? (effV * inp.baseFrictionMu + pPassive + pFrontWater) / sumH
+        : 99.9;
 
     // Eccentricity & Bearing pressure
-    final xBar = ((sumMr - totalMo) / effV).clamp(0.05 * b, 0.95 * b);
+    final xBar = ((mrTotal - totalMo) / effV).clamp(0.05 * b, 0.95 * b);
     final ecc = b * 0.5 - xBar;
     final withinThird = ecc.abs() <= b / 6.0;
+    final bEff = math.max(3.0 * xBar, 0.1);
     double qToe;
     double qHeel;
     if (withinThird) {
       qToe = (effV / b) * (1.0 + 6.0 * ecc / b);
       qHeel = (effV / b) * (1.0 - 6.0 * ecc / b);
     } else {
-      final bEff = math.max(3.0 * xBar, 0.1);
       qToe = 2.0 * effV / bEff;
       qHeel = 0.0;
     }
 
     // Stem base design shear & moment (at y = tB0)
-    final pStemSoil = 0.5 * ka * inp.soilGamma * hs * hs;
-    final pStemQ = ka * inp.surchargeQ * hs;
-    final pStemDyn = inp.includeSeismic ? 0.5 * dKae * inp.soilGamma * hs * hs : 0.0;
     final hwStem = math.max(hw - tB0, 0.0);
+    final hfwStem = math.max(hfw - tB0, 0.0);
+    final hwStemInSoil = hasEarth ? math.min(hwStem, hEarth) : 0.0;
+    final hDryStemSoil = hasEarth ? math.max(hEarth - hwStemInSoil, 0.0) : 0.0;
+    final pStemDrySoil = hasEarth ? 0.5 * ka * inp.soilGamma * hDryStemSoil * hDryStemSoil : 0.0;
+    final pStemSubRect = hasEarth ? ka * inp.soilGamma * hDryStemSoil * hwStemInSoil : 0.0;
+    final pStemSubTri = hasEarth ? 0.5 * ka * gammaSub * hwStemInSoil * hwStemInSoil : 0.0;
+    final pStemQ = hasEarth ? ka * inp.surchargeQ * hEarth : 0.0;
+    final pStemRearWater = 0.5 * gammaL * hwStem * hwStem;
+    final pStemFrontWater = 0.5 * gammaL * hfwStem * hfwStem;
+    final pStemDyn = (inp.includeSeismic && hasEarth)
+        ? 0.5 * dKae * inp.soilGamma * hEarth * hEarth
+        : 0.0;
     final pStemDynHydro =
         (inp.includeSeismic && inp.includeDynamicHydro && hwStem > 1e-4)
-            ? (7.0 / 12.0) * kh * _gammaW * hwStem * hwStem
+            ? (7.0 / 12.0) * kh * gammaL * hwStem * hwStem
             : 0.0;
-    final vStem = pStemSoil + pStemQ + pStemDyn + pStemDynHydro;
-    final mCant = pStemSoil * (hs / 3.0) +
-        pStemQ * (hs * 0.5) +
-        pStemDyn * (0.6 * hs) +
-        pStemDynHydro * (0.42 * hwStem);
+    final vStemNet = (pStemDrySoil + pStemSubRect + pStemSubTri + pStemQ + pStemRearWater +
+            pStemDyn + pStemDynHydro) -
+        pStemFrontWater;
+    final vStem = vStemNet.abs();
+    final mCantSigned = pStemDrySoil * (hwStemInSoil + hDryStemSoil / 3.0) +
+        pStemSubRect * (hwStemInSoil * 0.5) +
+        pStemSubTri * (hwStemInSoil / 3.0) +
+        pStemQ * (hEarth * 0.5) +
+        pStemRearWater * (hwStem / 3.0) +
+        pStemDyn * (0.6 * hEarth) +
+        pStemDynHydro * (0.42 * hwStem) -
+        pStemFrontWater * (hfwStem / 3.0);
+    final mCant = mCantSigned.abs();
+    final stemTensionFace = mCantSigned >= 0 ? 'Rear' : 'Front';
 
     // For counterfort walls, vertical slab spans horizontally between counterforts
-    final pBaseIntensity = ka * (inp.soilGamma * hs + inp.surchargeQ);
+    final pBaseIntensity =
+        (hasEarth ? ka * (inp.soilGamma * hEarth + inp.surchargeQ) : 0.0) +
+        gammaL * hwStem;
     final mCfSlab = (pBaseIntensity * inp.counterfortSpacing * inp.counterfortSpacing) / 12.0;
     final mCfRib = mCant * inp.counterfortSpacing;
     final stemMoment = inp.wallType == WallType.counterfort ? mCfSlab : mCant;
+
+    // Optional RC Rebar Design (IS 456:2000 Limit State)
+    WallRebarResult? rebarRes;
+    if (inp.includeRebar) {
+      final fck = inp.concreteFck.clamp(15.0, 60.0);
+      final fy = inp.steelFy.clamp(250.0, 600.0);
+      final coverMm = inp.clearCoverMm.clamp(20.0, 100.0);
+      final lf = inp.loadFactor.clamp(1.0, 2.5);
+      final mainDia = inp.mainBarDiaMm.clamp(8.0, 36.0);
+      final distDia = inp.distBarDiaMm.clamp(6.0, 20.0);
+      final minRatio = fy >= 415.0 ? 0.0012 : 0.0015;
+
+      double bearingAt(double x) {
+        if (withinThird) {
+          return qToe + (qHeel - qToe) * (x / math.max(b, 1e-6));
+        }
+        return x <= bEff ? qToe * (1.0 - x / bEff) : 0.0;
+      }
+
+      double upliftAt(double x) =>
+          inp.includeUplift ? pUpToe + (pUpHeel - pUpToe) * (x / math.max(b, 1e-6)) : 0.0;
+
+      // Integrate toe cantilever moment at front face of stem (x = bToe)
+      var mToe = 0.0;
+      if (bToe > 1e-4) {
+        const n = 20;
+        final dx = bToe / n;
+        for (var i = 0; i < n; i++) {
+          final x = (i + 0.5) * dx;
+          final dist = bToe - x;
+          final tHere = (dist <= lToeConst || lToeVar <= 1e-6)
+              ? tB0
+              : tB0 - (tB0 - tToeTip) * ((dist - lToeConst) / lToeVar);
+          final netUp = bearingAt(x) + upliftAt(x) - (tHere * inp.concreteGamma + hfwAboveToe * gammaL);
+          mToe += netUp * dist * dx;
+        }
+      }
+      mToe = math.max(mToe, 0.0);
+
+      // Integrate heel cantilever moment at rear face of stem (x = xRearStem)
+      var mHeel = 0.0;
+      if (bHeel > 1e-4) {
+        const n = 20;
+        final dx = bHeel / n;
+        final soilPerSqm = hasEarth
+            ? hSoilDry * inp.soilGamma + hSoilSub * inp.soilGammaSat + inp.surchargeQ
+            : 0.0;
+        final liqPerSqm = hLiquidAboveSoil * gammaL;
+        for (var i = 0; i < n; i++) {
+          final x = xRearStem + (i + 0.5) * dx;
+          final dist = x - xRearStem;
+          final tHere = (dist <= lHeelConst || lHeelVar <= 1e-6)
+              ? tB0
+              : tB0 - (tB0 - tHeelTip) * ((dist - lHeelConst) / lHeelVar);
+          final wedge = (hasEarth && beta > 1e-4) ? dist * math.tan(beta) * inp.soilGamma : 0.0;
+          final down = soilPerSqm + liqPerSqm + wedge + tHere * inp.concreteGamma;
+          final up = bearingAt(x) + upliftAt(x);
+          mHeel += (down - up) * dist * dx;
+        }
+      }
+      mHeel = math.max(mHeel, 0.0);
+
+      final stemMain = _designFlexureStrip(
+        name: inp.wallType == WallType.counterfort
+            ? 'Stem Slab (Horiz.)'
+            : 'Stem Main ($stemTensionFace)',
+        serviceMomentKnM: stemMoment,
+        loadFactor: lf,
+        widthMm: 1000.0,
+        overallDepthMm: tBot * 1000.0,
+        coverMm: coverMm,
+        fck: fck,
+        fy: fy,
+        barDiaMm: mainDia,
+        minSteelRatio: minRatio,
+      );
+
+      final stemDist = _designDistributionStrip(
+        name: 'Stem Dist. (Temp.)',
+        overallDepthMm: tBot * 1000.0,
+        coverMm: coverMm,
+        barDiaMm: distDia,
+        mainDiaMm: mainDia,
+        minSteelRatio: minRatio,
+      );
+
+      final toeSlab = _designFlexureStrip(
+        name: 'Toe Slab (Bottom)',
+        serviceMomentKnM: mToe,
+        loadFactor: lf,
+        widthMm: 1000.0,
+        overallDepthMm: tB0 * 1000.0,
+        coverMm: coverMm,
+        fck: fck,
+        fy: fy,
+        barDiaMm: mainDia,
+        minSteelRatio: minRatio,
+      );
+
+      final heelSlab = _designFlexureStrip(
+        name: 'Heel Slab (Top)',
+        serviceMomentKnM: mHeel,
+        loadFactor: lf,
+        widthMm: 1000.0,
+        overallDepthMm: tB0 * 1000.0,
+        coverMm: coverMm,
+        fck: fck,
+        fy: fy,
+        barDiaMm: mainDia,
+        minSteelRatio: minRatio,
+      );
+
+      RebarZoneDesign? cfRib;
+      if (inp.wallType == WallType.counterfort) {
+        cfRib = _designFlexureStrip(
+          name: 'Counterfort Rib',
+          serviceMomentKnM: mCfRib,
+          loadFactor: lf,
+          widthMm: math.max(inp.counterfortThick * 1000.0, 150.0),
+          overallDepthMm: math.max(bHeel * 1000.0, 300.0),
+          coverMm: coverMm,
+          fck: fck,
+          fy: fy,
+          barDiaMm: math.max(mainDia, 16.0),
+          minSteelRatio: minRatio,
+          isCountBased: true,
+        );
+      }
+
+      // One-way shear check at stem base (IS 456 Table 19)
+      final dStemMm = math.max(tBot * 1000.0 - coverMm - 0.5 * mainDia, 50.0);
+      final tauV = (lf * vStem * 1000.0) / (1000.0 * dStemMm);
+      final pt = (100.0 * stemMain.astProvMm2 / (1000.0 * dStemMm)).clamp(0.15, 3.0);
+      final tauC = _shearCapacityMpa(fck, pt);
+      final tauCMax = 0.62 * math.sqrt(fck);
+      final shearOk = tauV <= math.min(tauC, tauCMax);
+
+      rebarRes = WallRebarResult(
+        stemMain: stemMain,
+        stemDist: stemDist,
+        toeSlab: toeSlab,
+        heelSlab: heelSlab,
+        counterfortRib: cfRib,
+        tauVMpa: tauV,
+        tauCMpa: tauC,
+        shearOk: shearOk,
+      );
+    }
 
     final otReq = inp.includeSeismic ? 1.25 : 1.50;
     final slReq = inp.includeSeismic ? 1.15 : 1.50;
@@ -907,9 +1234,10 @@ class WallDamSolver {
 
     final sb = StringBuffer();
     sb.writeln('================================================================');
-    sb.writeln('GRAVITY — ${inp.wallType.label.toUpperCase()} RETAINING WALL ANALYSIS');
+    sb.writeln('GRAVITY — ${inp.wallType.label.toUpperCase()} WALL (${inp.wallFunction.label.toUpperCase()})');
     sb.writeln('================================================================');
-    sb.writeln('Geometry: Hs=${hs.toStringAsFixed(2)}m (t_top=${tTop.toStringAsFixed(2)}m const for ${hConst.toStringAsFixed(2)}m → t_bot=${tBot.toStringAsFixed(2)}m)');
+    sb.writeln('Geometry: Hs=${hs.toStringAsFixed(2)}m (top const ${hTopConst.toStringAsFixed(2)}m @ ${tTop.toStringAsFixed(2)}m → taper ${hVar.toStringAsFixed(2)}m → bot const ${hBotConst.toStringAsFixed(2)}m @ ${tBot.toStringAsFixed(2)}m)');
+    sb.writeln('Levels: Earth H_e=${hEarth.toStringAsFixed(2)}m (above raft), Rear Liq/Water=${hw.toStringAsFixed(2)}m, Front River=${hfw.toStringAsFixed(2)}m (γ_L=${gammaL.toStringAsFixed(2)} kN/m³)');
     sb.writeln('Raft B=${b.toStringAsFixed(2)}m: Toe=${bToe.toStringAsFixed(2)}m (const ${lToeConst.toStringAsFixed(2)}m→${tToeTip.toStringAsFixed(2)}m), '
         'Heel=${bHeel.toStringAsFixed(2)}m (const ${lHeelConst.toStringAsFixed(2)}m→${tHeelTip.toStringAsFixed(2)}m), t0=${tB0.toStringAsFixed(2)}m');
     if (inp.wallType == WallType.counterfort) {
@@ -919,8 +1247,8 @@ class WallDamSolver {
     sb.writeln();
     sb.writeln('1. FORCES (per m length)');
     sb.writeln('   ΣV (down, net uplift) = ${effV.toStringAsFixed(1)} kN/m   (Uplift U=${uForce.toStringAsFixed(1)} kN/m)');
-    sb.writeln('   ΣH (driving)          = ${sumH.toStringAsFixed(1)} kN/m   (Water=${pWater.toStringAsFixed(1)}, DynHydro=${pDynHydro.toStringAsFixed(1)}, ΔPae=${pDyn.toStringAsFixed(1)}, Inertia=${fInertia.toStringAsFixed(1)})');
-    sb.writeln('   Passive Pp            = ${pPassive.toStringAsFixed(1)} kN/m');
+    sb.writeln('   ΣH (driving)          = ${sumH.toStringAsFixed(1)} kN/m   (RearWat=${pWater.toStringAsFixed(1)}, DynHydro=${pDynHydro.toStringAsFixed(1)}, ΔPae=${pDyn.toStringAsFixed(1)}, Inertia=${fInertia.toStringAsFixed(1)})');
+    sb.writeln('   Front River / Passive = P_fw=${pFrontWater.toStringAsFixed(1)} kN/m   |   Passive Pp=${pPassive.toStringAsFixed(1)} kN/m');
     sb.writeln();
     sb.writeln('2. STABILITY CHECKS');
     sb.writeln('   FOS Overturning = ${fosOT.toStringAsFixed(2)} (req ≥ ${otReq.toStringAsFixed(2)})  ${otOk ? 'PASS ✓' : 'FAIL'}');
@@ -929,11 +1257,28 @@ class WallDamSolver {
     sb.writeln('   q_toe = ${qToe.toStringAsFixed(1)} kPa,  q_heel = ${qHeel.toStringAsFixed(1)} kPa  (allow ${inp.allowableBearing.toStringAsFixed(0)} kPa)  ${brOk ? 'PASS ✓' : 'EXCEEDS'}');
     sb.writeln();
     sb.writeln('3. STRUCTURAL DEMAND');
-    sb.writeln('   Stem Base Shear V = ${vStem.toStringAsFixed(1)} kN/m');
+    sb.writeln('   Stem Base Shear V = ${vStem.toStringAsFixed(1)} kN/m   (Tension face: $stemTensionFace)');
     if (inp.wallType == WallType.counterfort) {
       sb.writeln('   Continuous Slab M = ${mCfSlab.toStringAsFixed(1)} kN·m/m   |   Counterfort Rib M = ${mCfRib.toStringAsFixed(1)} kN·m');
     } else {
       sb.writeln('   Cantilever Stem M = ${mCant.toStringAsFixed(1)} kN·m/m');
+    }
+    if (rebarRes != null) {
+      sb.writeln();
+      sb.writeln('4. RC REBAR SCHEDULE (IS 456:2000, M${inp.concreteFck.toStringAsFixed(0)} / Fe${inp.steelFy.toStringAsFixed(0)}, γf=${inp.loadFactor.toStringAsFixed(2)}, c=${inp.clearCoverMm.toStringAsFixed(0)}mm)');
+      void writeZone(RebarZoneDesign z) {
+        final unit = z.barCount > 0 ? 'mm²' : 'mm²/m';
+        final status = z.sectionOk ? 'OK ✓' : 'INCREASE DEPTH';
+        sb.writeln('   ${z.name.padRight(20)} : ${z.spec.padRight(14)} (Ast req=${z.astReqMm2.toStringAsFixed(0)}, prov=${z.astProvMm2.toStringAsFixed(0)} $unit)  $status');
+      }
+      writeZone(rebarRes.stemMain);
+      writeZone(rebarRes.stemDist);
+      writeZone(rebarRes.toeSlab);
+      writeZone(rebarRes.heelSlab);
+      if (rebarRes.counterfortRib != null) {
+        writeZone(rebarRes.counterfortRib!);
+      }
+      sb.writeln('   Stem Base Shear Check: τv=${rebarRes.tauVMpa.toStringAsFixed(3)} MPa vs τc=${rebarRes.tauCMpa.toStringAsFixed(3)} MPa  ${rebarRes.shearOk ? 'PASS ✓' : 'SHEAR FAIL'}');
     }
 
     return RetainingWallResult(
@@ -964,8 +1309,117 @@ class WallDamSolver {
       counterfortMoment: mCfRib,
       overturningOk: otOk,
       slidingOk: slOk,
+      rebar: rebarRes,
       reportText: sb.toString().trimRight(),
     );
+  }
+
+  static RebarZoneDesign _designFlexureStrip({
+    required String name,
+    required double serviceMomentKnM,
+    required double loadFactor,
+    required double widthMm,
+    required double overallDepthMm,
+    required double coverMm,
+    required double fck,
+    required double fy,
+    required double barDiaMm,
+    required double minSteelRatio,
+    bool isCountBased = false,
+  }) {
+    final muKnM = math.max(serviceMomentKnM, 0.0) * loadFactor;
+    final muNmm = muKnM * 1e6;
+    final d = math.max(overallDepthMm - coverMm - 0.5 * barDiaMm, 50.0);
+    final xuMaxOverD = fy >= 500.0 ? 0.46 : (fy >= 415.0 ? 0.48 : 0.53);
+    final muLim = 0.36 * fck * widthMm * d * d * xuMaxOverD * (1.0 - 0.42 * xuMaxOverD);
+    var sectionOk = muNmm <= muLim;
+
+    double astCalc;
+    if (muNmm <= muLim) {
+      final disc = math.max(1.0 - (4.6 * muNmm) / (fck * widthMm * d * d), 0.0);
+      astCalc = (0.5 * fck / fy) * (1.0 - math.sqrt(disc)) * widthMm * d;
+    } else {
+      final discLim = math.max(1.0 - (4.6 * muLim) / (fck * widthMm * d * d), 0.0);
+      final astLim = (0.5 * fck / fy) * (1.0 - math.sqrt(discLim)) * widthMm * d;
+      astCalc = astLim + (muNmm - muLim) / (0.87 * fy * 0.8 * d);
+    }
+
+    final astMin = isCountBased
+        ? (0.85 / fy) * widthMm * d
+        : minSteelRatio * widthMm * overallDepthMm;
+    final astReq = math.max(astCalc, astMin);
+    final aBar = math.pi * barDiaMm * barDiaMm / 4.0;
+
+    if (isCountBased) {
+      final count = math.max((astReq / aBar).ceil(), 2);
+      return RebarZoneDesign(
+        name: name,
+        factoredMoment: muKnM,
+        effectiveDepthMm: d,
+        astReqMm2: astReq,
+        astProvMm2: count * aBar,
+        barDiaMm: barDiaMm,
+        spacingMm: 0,
+        barCount: count,
+        sectionOk: sectionOk,
+      );
+    }
+
+    final maxSpacing = math.min((3.0 * d).floor(), 300);
+    final rawSpacing = astReq > 1e-6 ? (1000.0 * aBar / astReq).floor() : maxSpacing;
+    var spacing = (math.min(rawSpacing, maxSpacing) ~/ 5) * 5;
+    if (spacing < 50) spacing = 50;
+    final astProv = 1000.0 * aBar / spacing;
+    if (astProv + 1e-6 < astReq) sectionOk = false;
+
+    return RebarZoneDesign(
+      name: name,
+      factoredMoment: muKnM,
+      effectiveDepthMm: d,
+      astReqMm2: astReq,
+      astProvMm2: astProv,
+      barDiaMm: barDiaMm,
+      spacingMm: spacing,
+      barCount: 0,
+      sectionOk: sectionOk,
+    );
+  }
+
+  static RebarZoneDesign _designDistributionStrip({
+    required String name,
+    required double overallDepthMm,
+    required double coverMm,
+    required double barDiaMm,
+    required double mainDiaMm,
+    required double minSteelRatio,
+  }) {
+    final d = math.max(overallDepthMm - coverMm - mainDiaMm - 0.5 * barDiaMm, 50.0);
+    final astReq = minSteelRatio * 1000.0 * overallDepthMm;
+    final aBar = math.pi * barDiaMm * barDiaMm / 4.0;
+    final maxSpacing = math.min((5.0 * d).floor(), 300);
+    final rawSpacing = astReq > 1e-6 ? (1000.0 * aBar / astReq).floor() : maxSpacing;
+    var spacing = (math.min(rawSpacing, maxSpacing) ~/ 5) * 5;
+    if (spacing < 50) spacing = 50;
+    final astProv = 1000.0 * aBar / spacing;
+    return RebarZoneDesign(
+      name: name,
+      factoredMoment: 0.0,
+      effectiveDepthMm: d,
+      astReqMm2: astReq,
+      astProvMm2: astProv,
+      barDiaMm: barDiaMm,
+      spacingMm: spacing,
+      barCount: 0,
+      sectionOk: astProv + 1e-6 >= astReq,
+    );
+  }
+
+  /// IS 456:2000 Table 19 concrete design shear strength τ_c (MPa).
+  static double _shearCapacityMpa(double fck, double ptPercent) {
+    final pt = ptPercent.clamp(0.15, 3.0);
+    final beta = math.max((0.8 * fck) / (6.89 * pt), 1.0);
+    return (0.85 * math.sqrt(0.8 * fck) * (math.sqrt(1.0 + 5.0 * beta) - 1.0)) /
+        (6.0 * beta);
   }
 
   static GravityDamResult solveGravityDam(GravityDamInput inp) {
