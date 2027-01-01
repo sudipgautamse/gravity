@@ -14,6 +14,7 @@ import '../solver/graph_analyzer.dart';
 import '../solver/math_evaluator.dart';
 import '../solver/matrix_math.dart';
 import '../theme/ios_theme.dart';
+import '../widgets/hydraulics_sheet.dart';
 import '../widgets/inspector_sheet.dart';
 import '../widgets/member_detail_sheet.dart';
 import '../widgets/presets_sheet.dart';
@@ -21,6 +22,16 @@ import '../widgets/results_sheet.dart';
 import '../widgets/solution_sheet.dart';
 import '../widgets/structure_canvas.dart';
 import '../widgets/tools_sheet.dart';
+import '../widgets/wall_dam_sheet.dart';
+
+enum _AppSection {
+  structure('Structure'),
+  hydraulics('Hydraulics'),
+  wallDam('Wall / Dam');
+
+  const _AppSection(this.label);
+  final String label;
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -37,6 +48,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  _AppSection _section = _AppSection.structure;
   StructuralModel _model = StructuralPresets.portalFrame();
   late AnalysisResult _result;
 
@@ -559,6 +571,52 @@ class _HomeScreenState extends State<HomeScreen> {
       child: SafeArea(
         child: Column(
           children: [
+            // Fixed top module switcher bar (Structure | Hydraulics | Wall / Dam)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+              decoration: BoxDecoration(
+                color: AppColors.cardBg,
+                border: Border(bottom: BorderSide(color: AppColors.hairline)),
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 520),
+                  child: CupertinoSlidingSegmentedControl<_AppSection>(
+                    backgroundColor: AppColors.subtleFill,
+                    thumbColor: AppColors.cardBg,
+                    groupValue: _section,
+                    children: {
+                      for (final sec in _AppSection.values)
+                        sec: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            sec.label,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: _section == sec
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: _section == sec
+                                  ? AppColors.accent
+                                  : AppColors.inkSecondary,
+                            ),
+                          ),
+                        ),
+                    },
+                    onValueChanged: (v) {
+                      if (v != null) setState(() => _section = v);
+                    },
+                  ),
+                ),
+              ),
+            ),
+            if (_section == _AppSection.hydraulics)
+              const Expanded(child: HydraulicsView())
+            else if (_section == _AppSection.wallDam)
+              const Expanded(child: WallDamView())
+            else ...[
             // Fixed top diagram mode bar (never zooms or pans)
             Container(
               width: double.infinity,
@@ -986,6 +1044,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
+            ],
           ],
         ),
       ),
